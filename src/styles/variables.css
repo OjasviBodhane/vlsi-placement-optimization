@@ -1,0 +1,26 @@
+
+:root {
+  --color-primary: #2878ce;
+  --color-primary-hover: #1f65b0;
+
+  --color-sidebar: #172b45;
+  --color-sidebar-hover: #263e5c;
+  --color-sidebar-text: #d5deea;
+
+  --color-background: #f4f6f9;
+  --color-surface: #ffffff;
+
+  --color-text: #172b45;
+  --color-text-secondary: #718096;
+
+  --color-border: #e3e8ef;
+
+  --color-success: #159b80;
+  --color-warning: #d99a31;
+  --color-danger: #d9534f;
+
+  --sidebar-width: 250px;
+  --topbar-height: 68px;
+
+  --radius-card: 10px;
+}
