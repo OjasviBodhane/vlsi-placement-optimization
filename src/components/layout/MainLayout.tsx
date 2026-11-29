@@ -232,11 +232,11 @@ function MainLayout() {
         />
 
         {showProperties && (
-  <PropertiesPanel
-    activeModule={activeModule}
-    circuitSelection={selectedCircuitNode}
-  />
-)}
+          <PropertiesPanel
+          activeModule={activeModule}
+          circuitSelection={selectedCircuitNode}
+          />
+          )}
       </div>
 
       {/* Console appears only when requested */}

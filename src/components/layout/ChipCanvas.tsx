@@ -500,7 +500,7 @@ function ChipCanvas({
               : isNetlist
                 ? 'Project files'
                 : isCircuitAnalyzer
-                  ? 'Illustrative circuit analysis'
+                ? 'RTL source inspection'
                   : 'Implementation pending'}
           </div>
         </div>
@@ -517,16 +517,33 @@ function ChipCanvas({
         </div>
       ) : (
         <>
-          <div className="canvas-workspace">
+          <div
+          className="canvas-workspace"
+          style={
+            isCircuitAnalyzer
+            ? {
+              display: 'flex',
+              flexDirection: 'column',
+              minHeight: 0,
+              height: '100%',
+              overflow: 'hidden',
+            }
+            : undefined
+            }
+            >
             {isFloorplan ? (
               <PhysicalDesignView design={physicalDesignDemo} />
             ) : isNetlist ? (
-              <NetlistEditor projectId={projectId} />
-            ) : isCircuitAnalyzer ? (
-              <CircuitAnalyzer
-                onSelectionChange={onCircuitSelectionChange}
+              <NetlistEditor
+              projectId={projectId}
+              onContinue={() => onModuleChange('Circuit Analyzer')}
               />
-            ) : (
+            ) : isCircuitAnalyzer ? (
+            <CircuitAnalyzer
+            projectId={projectId}
+            onSelectionChange={onCircuitSelectionChange}
+            />
+          ) : (
               <div className="canvas-empty-state">
                 <div className="canvas-empty-icon">
                   <ModuleIcon size={36} strokeWidth={1.5} />
@@ -548,7 +565,7 @@ function ChipCanvas({
                 : isNetlist
                   ? 'Source: Project Storage'
                   : isCircuitAnalyzer
-                    ? 'Source: Local Demo'
+                  ? 'Source: Project Storage'
                     : 'Status: Not implemented'}
             </span>
 

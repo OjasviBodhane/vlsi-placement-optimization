@@ -1018,10 +1018,6 @@ button {
 ========================================= */
 
 
-/* =========================================
-   PROFESSIONAL PHYSICAL DESIGN VIEW
-========================================= */
-
 .physical-design-container {
   display: flex;
   flex-direction: column;

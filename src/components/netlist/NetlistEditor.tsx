@@ -8,6 +8,8 @@ import {
   Trash2,
   FileText,
   Loader2,
+  CheckCircle2,
+  ArrowRight,
 } from 'lucide-react'
 
 import {
@@ -20,6 +22,7 @@ import {
 
 interface NetlistEditorProps {
   projectId: string
+  onContinue: () => void
 }
 
 const acceptedExtensions = [
@@ -27,15 +30,18 @@ const acceptedExtensions = [
   '.edf', '.net', '.blif', '.txt',
 ]
 
-function NetlistEditor({ projectId }: NetlistEditorProps) {
+function NetlistEditor({
+  projectId,
+  onContinue,
+}: NetlistEditorProps) {
   const [files, setFiles] = useState<ProjectFile[]>([])
   const [selectedFile, setSelectedFile] = useState<ProjectFile | null>(null)
   const [sourceCode, setSourceCode] = useState('')
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
-  // Notify the Project Workspace sidebar about file changes.
   function notifyWorkspace() {
     window.dispatchEvent(new Event('project-files-updated'))
   }
@@ -43,23 +49,17 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
   async function loadFiles() {
     try {
       setLoading(true)
-      setError('')
 
       const savedFiles = await getProjectFiles(projectId)
       setFiles(savedFiles)
 
-      if (selectedFile) {
-        const stillExists = savedFiles.find(
-          (file) => file.id === selectedFile.id
-        )
+      setSelectedFile((current) => {
+        if (!current) return savedFiles[0] || null
 
-        if (stillExists) {
-          setSelectedFile(stillExists)
-          return
-        }
-      }
-
-      setSelectedFile(savedFiles[0] || null)
+        return savedFiles.find(
+          (file) => file.id === current.id
+        ) || savedFiles[0] || null
+      })
     } catch {
       setError('Unable to load project files.')
     } finally {
@@ -72,15 +72,14 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
     setSelectedFile(null)
     setSourceCode('')
     setError('')
+    setSuccess('')
     setLoading(true)
 
     void loadFiles()
 
-    // Reload when the active project changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
 
-  // Load selected file contents.
   useEffect(() => {
     let cancelled = false
 
@@ -112,7 +111,6 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
     }
   }, [selectedFile])
 
-  // Upload files.
   async function handleUpload(
     event: ChangeEvent<HTMLInputElement>
   ) {
@@ -121,10 +119,11 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
     if (selectedFiles.length === 0) return
 
     setError('')
+    setSuccess('')
     setUploading(true)
 
     try {
-      // Validate all files before saving any of them.
+      // Validate all files before saving.
       for (const file of selectedFiles) {
         const extension = file.name.substring(
           file.name.lastIndexOf('.')
@@ -135,15 +134,17 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
         }
       }
 
-      // Save validated files in project storage.
+      // Save files to the current project.
       for (const file of selectedFiles) {
         await saveProjectFile(projectId, file)
       }
 
-      // Refresh editor and Project Workspace sidebar.
       await loadFiles()
       notifyWorkspace()
 
+      setSuccess(
+        `${selectedFiles.length} file(s) uploaded successfully. Your files are saved in this project.`
+      )
     } catch (err) {
       setError(
         err instanceof Error
@@ -156,7 +157,6 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
     }
   }
 
-  // Delete a file.
   async function handleDelete(fileId: string) {
     const confirmed = window.confirm(
       'Are you sure you want to delete this file from the project?'
@@ -164,13 +164,14 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
 
     if (!confirmed) return
 
+    setError('')
+    setSuccess('')
+
     try {
       await deleteProjectFile(fileId)
-
-      // Refresh editor and Project Workspace sidebar.
       await loadFiles()
       notifyWorkspace()
-
+      setSuccess('File deleted successfully.')
     } catch {
       setError('Unable to delete the selected file.')
     }
@@ -247,6 +248,22 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
           />
         </label>
       </div>
+
+      {/* Success message */}
+      {success && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          padding: '10px 14px',
+          color: '#18794e',
+          background: '#ecfdf3',
+          fontSize: '12px',
+        }}>
+          <CheckCircle2 size={16} />
+          {success}
+        </div>
+      )}
 
       {/* Error message */}
       {error && (
@@ -418,8 +435,59 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
             </div>
           )}
         </div>
-
       </div>
+
+      {/* Next workflow step */}
+      {files.length > 0 && !loading && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          flexWrap: 'wrap',
+          padding: '13px 16px',
+          background: '#ffffff',
+          borderTop: '1px solid #dfe5ec',
+        }}>
+          <div>
+            <strong style={{
+              display: 'block',
+              fontSize: '12px',
+              color: '#263b53',
+            }}>
+              Input files are ready
+            </strong>
+
+            <span style={{
+              fontSize: '11px',
+              color: '#718096',
+            }}>
+              {files.length} file(s) stored in this project. Continue when ready.
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onContinue}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 15px',
+              border: 0,
+              borderRadius: '5px',
+              background: '#245b91',
+              color: '#ffffff',
+              cursor: 'pointer',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            Continue to Circuit Analyzer
+            <ArrowRight size={15} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }
