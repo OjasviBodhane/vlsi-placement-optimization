@@ -108,12 +108,15 @@ function MainLayout() {
     setActiveProject(updatedProject)
   }
 
+  // Project Launcher shown when no project is active
   if (!activeProject) {
     return (
-      <ProjectLauncher
-        onCreateProject={handleCreateProject}
-        onOpenProject={handleOpenProject}
-      />
+      <div className="project-launcher-scroll">
+        <ProjectLauncher
+          onCreateProject={handleCreateProject}
+          onOpenProject={handleOpenProject}
+        />
+      </div>
     )
   }
 
@@ -233,10 +236,10 @@ function MainLayout() {
 
         {showProperties && (
           <PropertiesPanel
-          activeModule={activeModule}
-          circuitSelection={selectedCircuitNode}
+            activeModule={activeModule}
+            circuitSelection={selectedCircuitNode}
           />
-          )}
+        )}
       </div>
 
       {/* Console appears only when requested */}
