@@ -9,6 +9,7 @@ import PropertiesPanel from './PropertiesPanel'
 import ExecutionConsole from './ExecutionConsole'
 import ProjectLauncher from '../project/ProjectLauncher'
 import type { CircuitNode } from '../analyzer/CircuitAnalyzer'
+import type { CircuitGraphResponse } from '../../services/api'
 
 import {
   type Project,
@@ -18,10 +19,15 @@ import {
 } from '../../services/projectStorage'
 
 function MainLayout() {
-  const [circuitDemoCompleted, setCircuitDemoCompleted] = useState(false)
-
   const [selectedCircuitNode, setSelectedCircuitNode] =
     useState<CircuitNode | null>(null)
+
+  const [activeCircuitId, setActiveCircuitId] = useState<string | null>(null)
+  const [activeCircuitFilename, setActiveCircuitFilename] =
+    useState<string | null>(null)
+  const [circuitGraph, setCircuitGraph] =
+    useState<CircuitGraphResponse['graph'] | null>(null)
+  const circuitGraphReady = circuitGraph !== null
 
   const [activeModule, setActiveModule] = useState('Design Manager')
 
@@ -35,15 +41,22 @@ function MainLayout() {
   // Handle module navigation
   function handleModuleChange(module: string) {
     setActiveModule(module)
-
-    if (module === 'Circuit Analyzer') {
-      setCircuitDemoCompleted(true)
-    }
   }
 
   // Receive selected gate information from Circuit Analyzer
-  const handleCircuitSelectionChange = useCallback((node: CircuitNode) => {
+  const handleCircuitSelectionChange = useCallback((node: CircuitNode | null) => {
     setSelectedCircuitNode(node)
+  }, [])
+
+  const handleCircuitSelected = useCallback((
+    circuitId: string | null,
+    filename: string | null = null,
+  ) => {
+    console.log('[Circuit State] selected', { circuitId, filename })
+    setActiveCircuitId(circuitId)
+    setActiveCircuitFilename(filename)
+    setCircuitGraph(null)
+    setSelectedCircuitNode(null)
   }, [])
 
   function handleCreateProject(name: string) {
@@ -62,7 +75,9 @@ function MainLayout() {
     setActiveProjectId(project.id)
     setActiveProject(project)
     setActiveModule('Design Manager')
-    setCircuitDemoCompleted(false)
+    setActiveCircuitId(null)
+    setActiveCircuitFilename(null)
+    setCircuitGraph(null)
     setSelectedCircuitNode(null)
     setShowProperties(false)
     setShowConsole(false)
@@ -79,7 +94,9 @@ function MainLayout() {
     setActiveProjectId(updatedProject.id)
     setActiveProject(updatedProject)
     setActiveModule('Design Manager')
-    setCircuitDemoCompleted(false)
+    setActiveCircuitId(null)
+    setActiveCircuitFilename(null)
+    setCircuitGraph(null)
     setSelectedCircuitNode(null)
     setShowProperties(false)
     setShowConsole(false)
@@ -89,7 +106,9 @@ function MainLayout() {
     setActiveProjectId(null)
     setActiveProject(null)
     setActiveModule('Design Manager')
-    setCircuitDemoCompleted(false)
+    setActiveCircuitId(null)
+    setActiveCircuitFilename(null)
+    setCircuitGraph(null)
     setSelectedCircuitNode(null)
     setShowProperties(false)
     setShowConsole(false)
@@ -227,7 +246,11 @@ function MainLayout() {
           projectId={activeProject.id}
           projectName={activeProject.name}
           onModuleChange={handleModuleChange}
-          circuitDemoCompleted={circuitDemoCompleted}
+          circuitId={activeCircuitId}
+          circuitFilename={activeCircuitFilename}
+          circuitGraphReady={circuitGraphReady}
+          onCircuitSelected={handleCircuitSelected}
+          onGraphLoaded={setCircuitGraph}
           onCircuitSelectionChange={handleCircuitSelectionChange}
         />
 
@@ -235,6 +258,8 @@ function MainLayout() {
   <PropertiesPanel
     activeModule={activeModule}
     circuitSelection={selectedCircuitNode}
+    circuitId={activeCircuitId}
+    circuitGraph={circuitGraph}
   />
 )}
       </div>

@@ -1159,3 +1159,83 @@ button {
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
+
+.physical-design-container[role="status"],
+.physical-design-container[role="alert"] {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #263b53;
+  text-align: center;
+}
+
+.physical-design-container[role="alert"] strong {
+  color: #b42318;
+}
+
+.physical-design-note {
+  flex-shrink: 0;
+  margin: 0 0 10px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.physical-design-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  flex-shrink: 0;
+  margin-bottom: 9px;
+}
+
+.physical-design-toolbar > span {
+  min-width: 42px;
+  color: #58677a;
+  font-size: 10px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.physical-design-control-button {
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.physical-design-control-button:hover {
+  background: #f1f5f9;
+}
+
+.physical-design-control-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.physical-design-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  flex-shrink: 0;
+  padding: 9px 4px 0;
+  color: #475569;
+  font-size: 10px;
+}
+
+.physical-design-selection strong {
+  color: #24364b;
+  overflow-wrap: anywhere;
+}
+
+.physical-design-empty {
+  flex-shrink: 0;
+  margin: 8px 0 0;
+  color: #7b5a1b;
+  font-size: 11px;
+}

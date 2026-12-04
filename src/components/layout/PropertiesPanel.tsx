@@ -11,17 +11,29 @@ import {
 } from 'lucide-react'
 
 import type { CircuitNode } from '../analyzer/CircuitAnalyzer'
+import type { CircuitGraphResponse } from '../../services/api'
 
 interface PropertiesPanelProps {
   activeModule: string
   circuitSelection: CircuitNode | null
+  circuitId: string | null
+  circuitGraph: CircuitGraphResponse['graph'] | null
 }
 
 function PropertiesPanel({
   activeModule,
   circuitSelection,
+  circuitId,
+  circuitGraph,
 }: PropertiesPanelProps) {
   const isCircuitAnalyzer = activeModule === 'Circuit Analyzer'
+  const isBackendCircuit = Boolean(circuitId)
+  const backendValue = (demoValue: number, graphValue?: number) =>
+    isBackendCircuit
+      ? graphValue === undefined
+        ? 'Unavailable'
+        : String(graphValue)
+      : String(demoValue)
 
   return (
     <aside className="properties-panel">
@@ -47,32 +59,43 @@ function PropertiesPanel({
 
               <div className="property-row">
                 <span>Design</span>
-                <strong>sample_top_module</strong>
+                <strong>
+                  {isBackendCircuit ? 'Uploaded BENCH circuit' : 'sample_top_module'}
+                </strong>
               </div>
 
               <div className="property-row">
                 <span>Total Gates</span>
-                <strong>4</strong>
+                <strong>
+                  {backendValue(
+                    4,
+                    circuitGraph?.nodes.filter((node) => node.kind === 'gate').length,
+                  )}
+                </strong>
               </div>
 
               <div className="property-row">
                 <span>Input Ports</span>
-                <strong>4</strong>
+                <strong>{backendValue(4, circuitGraph?.inputs.length)}</strong>
               </div>
 
               <div className="property-row">
                 <span>Output Ports</span>
-                <strong>1</strong>
+                <strong>{backendValue(1, circuitGraph?.outputs.length)}</strong>
               </div>
 
               <div className="property-row">
                 <span>Connections</span>
-                <strong>8</strong>
+                <strong>{backendValue(8, circuitGraph?.edge_count)}</strong>
               </div>
 
               <div className="property-row">
                 <span>Data Source</span>
-                <strong>Demo</strong>
+                <strong>
+                  {isBackendCircuit
+                    ? circuitGraph ? 'FastAPI backend' : 'Backend unavailable'
+                    : 'Demo'}
+                </strong>
               </div>
             </div>
 
@@ -88,19 +111,21 @@ function PropertiesPanel({
               {circuitSelection ? (
                 <>
                   <div className="property-row">
-                    <span>Gate Name</span>
+                    <span>{isBackendCircuit ? 'Component ID' : 'Gate Name'}</span>
                     <strong>{circuitSelection.name}</strong>
                   </div>
 
                   <div className="property-row">
-                    <span>Gate Type</span>
+                    <span>{isBackendCircuit ? 'Node Type' : 'Gate Type'}</span>
                     <strong>{circuitSelection.type}</strong>
                   </div>
 
-                  <div className="property-row">
-                    <span>Component ID</span>
-                    <strong>{circuitSelection.id}</strong>
-                  </div>
+                  {!isBackendCircuit && (
+                    <div className="property-row">
+                      <span>Component ID</span>
+                      <strong>{circuitSelection.id}</strong>
+                    </div>
+                  )}
 
                   <div className="property-row">
                     <span>Input Signals</span>
@@ -117,9 +142,9 @@ function PropertiesPanel({
               ) : (
                 <div className="property-empty">
                   <Box size={25} strokeWidth={1.5} />
-                  <p>No gate selected</p>
+                  <p>No component selected</p>
                   <span>
-                    Select a gate in the Circuit Analyzer to inspect
+                    Select a node in the Circuit Analyzer to inspect
                     its properties.
                   </span>
                 </div>
@@ -163,12 +188,16 @@ function PropertiesPanel({
 
               <div className="property-row">
                 <span>Visualization</span>
-                <strong>Available</strong>
+                <strong>
+                  {isBackendCircuit
+                    ? circuitGraph ? 'Backend graph loaded' : 'Graph unavailable'
+                    : 'Demo only'}
+                </strong>
               </div>
 
               <div className="property-row">
-                <span>Actual Backend</span>
-                <strong>Pending</strong>
+                <span>Optimization</span>
+                <strong>Not implemented</strong>
               </div>
             </div>
           </>

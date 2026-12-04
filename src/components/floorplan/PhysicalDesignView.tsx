@@ -1,356 +1,364 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 
-import type {
-  PhysicalDesign,
-  PhysicalCell,
-  Point,
-} from '../../types/physicalDesign'
+import {
+  getApiErrorMessage,
+  getCircuitFloorplan,
+  type CircuitFloorplanResponse,
+} from '../../services/api'
 
 interface PhysicalDesignViewProps {
-  design: PhysicalDesign
-}
-
-const metalColors: Record<string, string> = {
-  Metal2: '#d97706',
-  Metal3: '#0891b2',
-  Metal4: '#2563eb',
-  Metal5: '#9333ea',
-  Metal6: '#dc8b27',
+  circuitId: string | null
+  circuitFilename: string | null
 }
 
 const cellColors: Record<string, string> = {
-  NAND2: '#4f83cc',
-  NOR2: '#328b91',
-  DFF: '#8b70bd',
-  MUX2: '#c28b43',
+  AND: '#4f83cc',
+  NAND: '#4f83cc',
+  OR: '#328b91',
+  NOR: '#328b91',
+  XOR: '#b66c8a',
+  XNOR: '#b66c8a',
+  NOT: '#548c69',
   INV: '#548c69',
-  XOR2: '#b66c8a',
+  MUX: '#c28b43',
+  DFF: '#8b70bd',
+  SDFF: '#8b70bd',
 }
 
-function getElementCenter(
-  id: string,
-  cells: PhysicalCell[],
-  pins: PhysicalDesign['pins'],
-): Point | null {
-  const cell = cells.find((item) => item.id === id)
+function getCellColor(type: string): string {
+  const normalizedType = type.toUpperCase().replace(/[0-9_].*$/, '')
+  return cellColors[type.toUpperCase()] ?? cellColors[normalizedType] ?? '#64748b'
+}
 
-  if (cell) {
-    return {
-      x: cell.position.x + cell.width / 2,
-      y: cell.position.y + cell.height / 2,
+function PhysicalDesignView({
+  circuitId,
+  circuitFilename,
+}: PhysicalDesignViewProps) {
+  const [design, setDesign] = useState<CircuitFloorplanResponse | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [selectedCellId, setSelectedCellId] = useState<string | null>(null)
+  const [zoom, setZoom] = useState(1)
+
+  useEffect(() => {
+    let cancelled = false
+    setDesign(null)
+    setError('')
+    setSelectedCellId(null)
+    setZoom(1)
+
+    if (!circuitId) {
+      setLoading(false)
+      return
     }
+
+    setLoading(true)
+    getCircuitFloorplan(circuitId)
+      .then((response) => {
+        if (response.circuit_id !== circuitId) {
+          throw new Error('The backend returned a floorplan for a different circuit.')
+        }
+        if (
+          !Array.isArray(response.blocks) ||
+          !Array.isArray(response.ports) ||
+          !Array.isArray(response.connections) ||
+          !response.floorplan
+        ) {
+          throw new Error('The backend returned an invalid floorplan response.')
+        }
+        if (!cancelled) setDesign(response)
+      })
+      .catch((requestError: unknown) => {
+        if (!cancelled) {
+          setDesign(null)
+          setError(getApiErrorMessage(requestError))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [circuitId])
+
+  const selectedCell = design?.blocks.find(
+    (block) => block.id === selectedCellId,
+  )
+
+  const positions = useMemo(() => {
+    const result = new Map<string, { x: number; y: number }>()
+    if (!design) return result
+
+    for (const block of design.blocks) {
+      result.set(block.id, {
+        x: block.x + block.width / 2,
+        y: block.y + block.height / 2,
+      })
+    }
+    for (const port of design.ports) {
+      result.set(port.id, { x: port.x, y: port.y })
+    }
+    return result
+  }, [design])
+
+  if (loading) {
+    return (
+      <div className="physical-design-container" role="status">
+        <strong>Generating initial floorplan</strong>
+        <span>
+          {circuitFilename ?? 'Selected circuit'} · Circuit ID: {circuitId}
+        </span>
+        <span>Reading synthesized cells and connectivity from the backend…</span>
+      </div>
+    )
   }
 
-  const pin = pins.find((item) => item.id === id)
+  if (error) {
+    return (
+      <div className="physical-design-container" role="alert">
+        <strong>Floorplan unavailable</strong>
+        <span>{circuitFilename ?? 'Selected circuit'} · Circuit ID: {circuitId}</span>
+        <span>{error}</span>
+      </div>
+    )
+  }
 
-  return pin ? pin.position : null
-}
+  if (!circuitId) {
+    return (
+      <div className="physical-design-container" role="status">
+        <strong>No circuit selected</strong>
+        <span>Upload a Verilog .v or .sv file in Netlist Editor to generate its initial floorplan.</span>
+      </div>
+    )
+  }
 
-function PhysicalDesignView({ design }: PhysicalDesignViewProps) {
-  const { die, core, cells, pins, nets, rows, powerRings } = design
+  if (!design) return null
 
-  const standardCells = cells.filter(
-    (cell) => cell.kind === 'standard-cell',
-  )
+  const { width, height } = design.floorplan
+  const labelMargin = 36
+  const verticalMargin = 12
+  const viewWidth = width + labelMargin * 2
+  const viewHeight = height + verticalMargin * 2
+  const zoomedWidth = viewWidth / zoom
+  const zoomedHeight = viewHeight / zoom
+  const viewX = -labelMargin + (viewWidth - zoomedWidth) / 2
+  const viewY = -verticalMargin + (viewHeight - zoomedHeight) / 2
 
-  const macros = cells.filter(
-    (cell) => cell.kind === 'macro',
-  )
+  function selectCell(id: string) {
+    setSelectedCellId(id)
+  }
+
+  function handleCellKeyDown(
+    event: KeyboardEvent<SVGGElement>,
+    id: string,
+  ) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      selectCell(id)
+    }
+  }
 
   return (
     <div className="physical-design-container">
       <div className="physical-design-heading">
         <div>
-          <strong>{design.name}</strong>
-          <span>Physical Design Layout · {design.units}</span>
+          <strong>{design.module_name} · {design.filename}</strong>
+          <span>
+            Circuit ID: {design.circuit_id} · Initial placement in grid units
+          </span>
         </div>
-
         <span className="physical-design-badge">
-          ILLUSTRATIVE DEMO
+          DETERMINISTIC INITIAL PLACEMENT
         </span>
+      </div>
+
+      <p className="physical-design-note">{design.note}</p>
+
+      <div className="physical-design-toolbar" aria-label="Floorplan view controls">
+        <button
+          type="button"
+          className="physical-design-control-button"
+          aria-label="Zoom out"
+          title="Zoom out"
+          onClick={() => setZoom((current) => Math.max(0.5, current / 1.25))}
+        >
+          −
+        </button>
+        <span aria-live="polite">{Math.round(zoom * 100)}%</span>
+        <button
+          type="button"
+          className="physical-design-control-button"
+          aria-label="Zoom in"
+          title="Zoom in"
+          onClick={() => setZoom((current) => Math.min(4, current * 1.25))}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="physical-design-control-button"
+          onClick={() => setZoom(1)}
+        >
+          Fit to screen
+        </button>
+        <button
+          type="button"
+          className="physical-design-control-button"
+          onClick={() => {
+            setZoom(1)
+            setSelectedCellId(null)
+          }}
+        >
+          Reset view
+        </button>
       </div>
 
       <div className="physical-design-viewport">
         <svg
           className="physical-design-svg"
-          viewBox={`-45 -45 ${die.width + 90} ${die.height + 90}`}
+          viewBox={`${viewX} ${viewY} ${zoomedWidth} ${zoomedHeight}`}
+          preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="Illustrative VLSI physical design layout"
+          aria-label={`Initial floorplan for ${design.module_name}`}
         >
-          <defs>
-            <pattern
-              id="physical-grid"
-              width="20"
-              height="20"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M 20 0 L 0 0 0 20"
-                fill="none"
-                stroke="#dce3eb"
-                strokeWidth="0.8"
-              />
-            </pattern>
-          </defs>
-
-          {/* Die background */}
           <rect
-            x={die.x}
-            y={die.y}
-            width={die.width}
-            height={die.height}
+            x="0"
+            y="0"
+            width={width}
+            height={height}
             fill="#f1f4f8"
             stroke="#334155"
-            strokeWidth="4"
+            strokeWidth="1.5"
           />
 
-          <rect
-            x={die.x}
-            y={die.y}
-            width={die.width}
-            height={die.height}
-            fill="url(#physical-grid)"
-          />
+          {design.connections.map((connection) => {
+            const source = positions.get(connection.source)
+            const target = positions.get(connection.target)
+            if (!source || !target) return null
 
-          {/* Core area */}
-          <rect
-            x={core.x}
-            y={core.y}
-            width={core.width}
-            height={core.height}
-            fill="#ffffff"
-            stroke="#64748b"
-            strokeWidth="2"
-            strokeDasharray="9 5"
-          />
-
-          {/* Placement rows and site divisions */}
-          {rows.map((row) => (
-            <g key={row.id}>
-              <rect
-                x={core.x}
-                y={row.y}
-                width={core.width}
-                height={row.height}
-                fill="#e8edf4"
-                opacity="0.65"
-              />
-
-              {Array.from(
-                { length: Math.floor(core.width / 20) },
-                (_, index) => (
-                  <line
-                    key={`${row.id}-${index}`}
-                    x1={core.x + index * 20}
-                    y1={row.y}
-                    x2={core.x + index * 20}
-                    y2={row.y + row.height}
-                    stroke="#cbd5e1"
-                    strokeWidth="0.5"
-                  />
-                ),
-              )}
-            </g>
-          ))}
-
-          {/* Power rings */}
-          {powerRings.map((ring) => (
-            <rect
-              key={ring.id}
-              x={core.x + ring.offset}
-              y={core.y + ring.offset}
-              width={core.width - ring.offset * 2}
-              height={core.height - ring.offset * 2}
-              fill="none"
-              stroke={metalColors[ring.layer] ?? '#64748b'}
-              strokeWidth={ring.width}
-              opacity="0.8"
-            />
-          ))}
-
-          {/* Net routing */}
-          {nets.map((net) => {
-            const source = getElementCenter(
-              net.source,
-              cells,
-              pins,
-            )
-
-            if (!source) return null
-
+            const middleX = (source.x + target.x) / 2
             return (
-              <g key={net.id}>
-                {net.targets.map((targetId) => {
-                  const target = getElementCenter(
-                    targetId,
-                    cells,
-                    pins,
-                  )
-
-                  if (!target) return null
-
-                  const middleX = (source.x + target.x) / 2
-
-                  return (
-                    <polyline
-                      key={`${net.id}-${targetId}`}
-                      points={`${source.x},${source.y} ${middleX},${source.y} ${middleX},${target.y} ${target.x},${target.y}`}
-                      fill="none"
-                      stroke={
-                        metalColors[net.layer ?? ''] ?? '#64748b'
-                      }
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      opacity="0.7"
-                    />
-                  )
-                })}
-              </g>
+              <polyline
+                key={connection.id}
+                points={`${source.x},${source.y} ${middleX},${source.y} ${middleX},${target.y} ${target.x},${target.y}`}
+                fill="none"
+                stroke="#64748b"
+                strokeWidth="0.7"
+                strokeDasharray="2 1"
+                opacity="0.75"
+              >
+                <title>
+                  {connection.signal ?? 'Connection'}: {connection.source}
+                  {connection.source_port ? `.${connection.source_port}` : ''}
+                  {' → '}
+                  {connection.target}
+                  {connection.target_port ? `.${connection.target_port}` : ''}
+                </title>
+              </polyline>
             )
           })}
 
-          {/* Standard cells */}
-          {standardCells.map((cell) => (
-            <g key={cell.id}>
+          {design.blocks.map((block) => (
+            <g
+              key={block.id}
+              role="button"
+              tabIndex={0}
+              aria-label={`${block.name}, ${block.type}, x ${block.x}, y ${block.y}`}
+              onClick={() => selectCell(block.id)}
+              onKeyDown={(event) => handleCellKeyDown(event, block.id)}
+              style={{ cursor: 'pointer' }}
+            >
               <rect
-                x={cell.position.x}
-                y={cell.position.y}
-                width={cell.width}
-                height={cell.height}
+                x={block.x}
+                y={block.y}
+                width={block.width}
+                height={block.height}
                 rx="1.5"
-                fill={cellColors[cell.type] ?? '#64748b'}
-                stroke="#ffffff"
-                strokeWidth="1.5"
+                fill={getCellColor(block.type)}
+                stroke={selectedCellId === block.id ? '#0f172a' : '#ffffff'}
+                strokeWidth={selectedCellId === block.id ? 1.5 : 0.8}
               >
                 <title>
-                  {cell.name} · {cell.type} · {cell.status}
+                  {block.name} · {block.type} · x={block.x}, y={block.y}
                 </title>
               </rect>
-
-              <line
-                x1={cell.position.x + 4}
-                y1={cell.position.y + 5}
-                x2={cell.position.x + cell.width - 4}
-                y2={cell.position.y + 5}
-                stroke="#ffffff"
-                strokeWidth="1"
-                opacity="0.5"
-              />
-            </g>
-          ))}
-
-          {/* Macro blocks */}
-          {macros.map((macro) => (
-            <g key={macro.id}>
-              <rect
-                x={macro.position.x}
-                y={macro.position.y}
-                width={macro.width}
-                height={macro.height}
-                rx="3"
-                fill="#263e5c"
-                stroke="#e0a84d"
-                strokeWidth="4"
-              />
-
-              <rect
-                x={macro.position.x + 7}
-                y={macro.position.y + 7}
-                width={macro.width - 14}
-                height={macro.height - 14}
-                fill="none"
-                stroke="#8ba2bd"
-                strokeWidth="1"
-                strokeDasharray="5 3"
-              />
-
               <text
-                x={macro.position.x + macro.width / 2}
-                y={macro.position.y + macro.height / 2 - 3}
+                x={block.x + block.width / 2}
+                y={block.y + block.height / 2}
                 textAnchor="middle"
+                dominantBaseline="middle"
                 fill="#ffffff"
-                fontSize="17"
-                fontWeight="600"
+                fontSize="3.5"
+                fontWeight="700"
+                pointerEvents="none"
               >
-                {macro.name}
-              </text>
-
-              <text
-                x={macro.position.x + macro.width / 2}
-                y={macro.position.y + macro.height / 2 + 19}
-                textAnchor="middle"
-                fill="#cbd5e1"
-                fontSize="12"
-              >
-                {macro.type}
+                {block.type}
               </text>
             </g>
           ))}
 
-          {/* I/O pins */}
-          {pins.map((pin) => (
-            <g key={pin.id}>
-              <rect
-                x={pin.position.x - 6}
-                y={pin.position.y - 6}
-                width="12"
-                height="12"
-                fill={
-                  pin.direction === 'input'
-                    ? '#0d9488'
-                    : pin.direction === 'output'
-                      ? '#d97706'
-                      : '#64748b'
-                }
+          {design.ports.map((port) => (
+            <g key={port.id}>
+              <circle
+                cx={port.x}
+                cy={port.y}
+                r="2.2"
+                fill={port.direction === 'input' ? '#0d9488' : '#d97706'}
                 stroke="#ffffff"
-                strokeWidth="1.5"
+                strokeWidth="0.8"
               >
                 <title>
-                  {pin.name} · {pin.direction}
+                  {port.direction} port {port.port_name} · {port.name}
                 </title>
-              </rect>
+              </circle>
+              <text
+                x={port.direction === 'input' ? -1 : width + 1}
+                y={port.y}
+                textAnchor={port.direction === 'input' ? 'end' : 'start'}
+                dominantBaseline="middle"
+                fill="#334155"
+                fontSize="3.5"
+              >
+                {port.name}
+              </text>
             </g>
           ))}
-
-          {/* Die and core labels */}
-          <text
-            x={die.x + 12}
-            y={die.y + 25}
-            fill="#334155"
-            fontSize="16"
-            fontWeight="700"
-          >
-            DIE AREA
-          </text>
-
-          <text
-            x={core.x + 8}
-            y={core.y - 12}
-            fill="#475569"
-            fontSize="13"
-            fontWeight="600"
-          >
-            CORE AREA
-          </text>
         </svg>
       </div>
 
-      {/* Layout legend */}
       <div className="physical-design-legend">
-        <span><i className="legend-standard" /> Standard Cells</span>
-        <span><i className="legend-macro" /> Macros</span>
-        <span><i className="legend-input" /> Input Pins</span>
-        <span><i className="legend-output" /> Output Pins</span>
-        <span><i className="legend-routing" /> Routing</span>
+        <span><i className="legend-standard" /> Synthesized logic cells</span>
+        <span><i className="legend-input" /> Input ports</span>
+        <span><i className="legend-output" /> Output ports</span>
+        <span><i className="legend-routing" /> Netlist connections</span>
       </div>
 
+      {selectedCell && (
+        <div className="physical-design-selection" aria-live="polite">
+          <strong>{selectedCell.name}</strong>
+          <span>Type: {selectedCell.type}</span>
+          <span>Position: ({selectedCell.x}, {selectedCell.y})</span>
+          <span>Size: {selectedCell.width} × {selectedCell.height}</span>
+        </div>
+      )}
+
+      {design.blocks.length === 0 && (
+        <p className="physical-design-empty">
+          This circuit has no placeable synthesized logic cells. No blocks were generated.
+        </p>
+      )}
+
       <div className="physical-design-footer">
-        <span>Die: {die.width} × {die.height} µm</span>
-        <span>Core: {core.width} × {core.height} µm</span>
-        <span>Standard cells: {standardCells.length}</span>
-        <span>Macros: {macros.length}</span>
-        <span>Rows: {rows.length}</span>
-        <span>Nets: {nets.length}</span>
+        <span>Boundary: {width} × {height} grid units</span>
+        <span>Cells: {design.statistics.total_cells}</span>
+        <span>
+          Ports: {design.statistics.total_ports} (
+          {design.statistics.input_port_count} in, {design.statistics.output_port_count} out)
+        </span>
+        <span>Connections: {design.statistics.total_connections}</span>
       </div>
     </div>
   )

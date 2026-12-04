@@ -220,7 +220,7 @@ function ProjectLauncher({
             <div className="hero-chip-preview">
               <div className="chip-preview-label">
                 <span className="preview-live-dot" />
-                CHIP ARCHITECTURE PREVIEW
+                ILLUSTRATIVE DEMO PREVIEW
               </div>
 
               <div className="chip-visual">

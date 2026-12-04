@@ -20,6 +20,7 @@ export interface ProjectFile {
   id: string
   projectId: string
   name: string
+  circuitId?: string
   type: string
   size: number
   lastModified: number
@@ -234,7 +235,8 @@ export async function getProjectWorkspaceData(
 
 export async function saveProjectFile(
   projectId: string,
-  file: File
+  file: File,
+  circuitId?: string,
 ): Promise<ProjectFile> {
   const database = await openDatabase()
 
@@ -242,6 +244,7 @@ export async function saveProjectFile(
     id: crypto.randomUUID(),
     projectId,
     name: file.name,
+    circuitId,
     type: file.type || 'application/octet-stream',
     size: file.size,
     lastModified: file.lastModified,
@@ -261,6 +264,49 @@ export async function saveProjectFile(
   await transactionDone
 
   return savedFile
+}
+
+export async function setProjectFileCircuitId(
+  fileId: string,
+  circuitId: string,
+): Promise<ProjectFile> {
+  const database = await openDatabase()
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction('projectFiles', 'readwrite')
+    const store = transaction.objectStore('projectFiles')
+    let updatedFile: ProjectFile | null = null
+
+    const request = store.get(fileId)
+    request.onsuccess = () => {
+      const file = request.result as ProjectFile | undefined
+      if (!file) {
+        transaction.abort()
+        reject(new Error('The saved project file could not be found.'))
+        return
+      }
+
+      updatedFile = { ...file, circuitId }
+      store.put(updatedFile)
+    }
+
+    request.onerror = () => {
+      reject(request.error || new Error('Unable to read the saved project file.'))
+    }
+
+    transaction.oncomplete = () => {
+      if (updatedFile) resolve(updatedFile)
+      else reject(new Error('The project file circuit ID was not saved.'))
+    }
+
+    transaction.onerror = () => {
+      reject(transaction.error || new Error('Unable to update the saved project file.'))
+    }
+
+    transaction.onabort = () => {
+      reject(transaction.error || new Error('The project file update was cancelled.'))
+    }
+  })
 }
 
 export async function getProjectFiles(

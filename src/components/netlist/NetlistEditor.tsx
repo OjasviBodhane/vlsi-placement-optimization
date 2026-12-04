@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 
 import {
@@ -14,33 +14,78 @@ import {
   getProjectFiles,
   getProjectFileContent,
   saveProjectFile,
+  setProjectFileCircuitId,
   deleteProjectFile,
   type ProjectFile,
 } from '../../services/projectStorage'
+import {
+  getApiErrorStatus,
+  getApiErrorMessage,
+  getCircuitInfo,
+  uploadCircuit,
+} from '../../services/api'
 
 interface NetlistEditorProps {
   projectId: string
+  onCircuitSelected: (
+    circuitId: string | null,
+    filename?: string | null,
+  ) => void
 }
 
 const acceptedExtensions = [
+  '.bench',
   '.v', '.sv', '.vh', '.vhd', '.vhdl',
   '.edf', '.net', '.blif', '.txt',
 ]
+const maxCircuitFileSize = 10 * 1024 * 1024
+const backendCircuitExtensions = new Set(['.bench', '.v', '.sv'])
 
-function NetlistEditor({ projectId }: NetlistEditorProps) {
+function isVerilogTextFile(filename: string): boolean {
+  return filename.toLowerCase().endsWith('.v.txt')
+}
+
+function getBackendUploadFile(file: File): File {
+  if (!isVerilogTextFile(file.name)) return file
+
+  return new File(
+    [file],
+    file.name.slice(0, -'.txt'.length),
+    { type: 'text/x-verilog' },
+  )
+}
+
+function isBenchFormattedText(contents: string): boolean {
+  const statements = contents
+    .split(/\r?\n/)
+    .map((line) => line.split('#', 1)[0].trim())
+    .filter(Boolean)
+
+  return statements.some((line) => /^INPUT\s*\(/i.test(line)) &&
+    statements.some((line) => /^OUTPUT\s*\(/i.test(line)) &&
+    statements.some((line) => /^[A-Za-z0-9_$]+\s*=\s*[A-Za-z0-9_$]+\s*\(/.test(line))
+}
+
+function NetlistEditor({
+  projectId,
+  onCircuitSelected,
+}: NetlistEditorProps) {
   const [files, setFiles] = useState<ProjectFile[]>([])
   const [selectedFile, setSelectedFile] = useState<ProjectFile | null>(null)
   const [sourceCode, setSourceCode] = useState('')
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const selectionRequest = useRef(0)
 
   // Notify the Project Workspace sidebar about file changes.
   function notifyWorkspace() {
     window.dispatchEvent(new Event('project-files-updated'))
   }
 
-  async function loadFiles() {
+  async function loadFiles(restoreCircuit = false): Promise<ProjectFile[]> {
     try {
       setLoading(true)
       setError('')
@@ -48,20 +93,30 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
       const savedFiles = await getProjectFiles(projectId)
       setFiles(savedFiles)
 
-      if (selectedFile) {
-        const stillExists = savedFiles.find(
+      const stillExists = selectedFile
+        ? savedFiles.find(
           (file) => file.id === selectedFile.id
         )
+        : undefined
 
-        if (stillExists) {
-          setSelectedFile(stillExists)
-          return
+      const nextSelectedFile =
+        stillExists ||
+        savedFiles.find((file) => file.circuitId) ||
+        savedFiles[0] ||
+        null
+
+      setSelectedFile(nextSelectedFile)
+      if (restoreCircuit) {
+        if (nextSelectedFile) {
+          void handleFileSelection(nextSelectedFile)
+        } else {
+          onCircuitSelected(null, null)
         }
       }
-
-      setSelectedFile(savedFiles[0] || null)
+      return savedFiles
     } catch {
       setError('Unable to load project files.')
+      return []
     } finally {
       setLoading(false)
     }
@@ -72,9 +127,11 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
     setSelectedFile(null)
     setSourceCode('')
     setError('')
+    setSuccess('')
     setLoading(true)
+    onCircuitSelected(null)
 
-    void loadFiles()
+    void loadFiles(true)
 
     // Reload when the active project changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,18 +169,104 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
     }
   }, [selectedFile])
 
+  async function handleFileSelection(file: ProjectFile) {
+    const requestId = ++selectionRequest.current
+    setSelectedFile(file)
+    setError('')
+    setSuccess('')
+
+    if (file.circuitId) {
+      try {
+        await getCircuitInfo(file.circuitId)
+        if (requestId !== selectionRequest.current) return
+        onCircuitSelected(file.circuitId, file.name)
+        return
+      } catch (verificationError) {
+        if (getApiErrorStatus(verificationError) !== 404) {
+          if (requestId === selectionRequest.current) {
+            onCircuitSelected(null, file.name)
+            setError(getApiErrorMessage(verificationError))
+          }
+          return
+        }
+      }
+    }
+
+    onCircuitSelected(null, file.name)
+    const extension = file.name.substring(file.name.lastIndexOf('.')).toLowerCase()
+    if (!backendCircuitExtensions.has(extension) && extension !== '.txt') return
+
+    try {
+      const content = await getProjectFileContent(file.id)
+      if (!content) {
+        throw new Error('The saved circuit file content is unavailable.')
+      }
+
+      const source = await content.text()
+      if (
+        extension === '.txt' &&
+        !isVerilogTextFile(file.name) &&
+        !isBenchFormattedText(source)
+      ) return
+      if (content.size > maxCircuitFileSize) {
+        throw new Error('The maximum circuit upload size is 10 MB.')
+      }
+
+      setUploading(true)
+      setUploadProgress(0)
+      const uploaded = await uploadCircuit(
+        getBackendUploadFile(
+          new File([content], file.name, { type: file.type }),
+        ),
+        setUploadProgress,
+      )
+      const updatedFile = await setProjectFileCircuitId(
+        file.id,
+        uploaded.circuit_id,
+      )
+
+      if (requestId !== selectionRequest.current) return
+
+      setFiles((currentFiles) =>
+        currentFiles.map((currentFile) =>
+          currentFile.id === updatedFile.id ? updatedFile : currentFile,
+        ),
+      )
+      setSelectedFile(updatedFile)
+      onCircuitSelected(uploaded.circuit_id, uploaded.filename)
+      setSuccess(
+        `${uploaded.filename} was uploaded for graph processing. Circuit ID: ${uploaded.circuit_id}`,
+      )
+    } catch (selectionError) {
+      if (requestId === selectionRequest.current) {
+        setError(getApiErrorMessage(selectionError))
+      }
+    } finally {
+      if (requestId === selectionRequest.current) {
+        setUploading(false)
+        setUploadProgress(null)
+      }
+    }
+  }
+
   // Upload files.
   async function handleUpload(
     event: ChangeEvent<HTMLInputElement>
   ) {
+    selectionRequest.current += 1
     const selectedFiles = Array.from(event.target.files || [])
 
     if (selectedFiles.length === 0) return
 
+    onCircuitSelected(null, selectedFiles[0].name)
     setError('')
+    setSuccess('')
     setUploading(true)
+    setUploadProgress(null)
 
     try {
+      const backendFiles = new Set<File>()
+
       // Validate all files before saving any of them.
       for (const file of selectedFiles) {
         const extension = file.name.substring(
@@ -133,25 +276,68 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
         if (!acceptedExtensions.includes(extension)) {
           throw new Error(`Unsupported file format: ${file.name}`)
         }
+        const isBackendCircuit =
+          backendCircuitExtensions.has(extension) ||
+          isVerilogTextFile(file.name) ||
+          (extension === '.txt' && isBenchFormattedText(await file.text()))
+        if (isBackendCircuit && file.size > maxCircuitFileSize) {
+          throw new Error(`File is too large: ${file.name}. The maximum size is 10 MB.`)
+        }
+        if (isBackendCircuit) backendFiles.add(file)
       }
 
-      // Save validated files in project storage.
+      let lastSavedFile: ProjectFile | null = null
+      let lastCircuitFilename: string | null = null
+      const uploadedCircuits: string[] = []
+
       for (const file of selectedFiles) {
-        await saveProjectFile(projectId, file)
+        if (backendFiles.has(file)) {
+          setUploadProgress(0)
+          const uploaded = await uploadCircuit(
+            getBackendUploadFile(file),
+            setUploadProgress,
+          )
+          console.log('[Upload] filename:', uploaded.filename)
+          console.log('[Upload] circuit ID:', uploaded.circuit_id)
+          onCircuitSelected(uploaded.circuit_id, uploaded.filename)
+
+          const savedFile = await saveProjectFile(
+            projectId,
+            file,
+            uploaded.circuit_id,
+          )
+          lastSavedFile = savedFile
+          lastCircuitFilename = uploaded.filename
+          uploadedCircuits.push(
+            `${uploaded.filename} — ${uploaded.message} Circuit ID: ${uploaded.circuit_id}`,
+          )
+          onCircuitSelected(uploaded.circuit_id, uploaded.filename)
+        } else {
+          await saveProjectFile(projectId, file)
+        }
       }
 
       // Refresh editor and Project Workspace sidebar.
       await loadFiles()
+      if (lastSavedFile) {
+        setSelectedFile(lastSavedFile)
+        onCircuitSelected(
+          lastSavedFile.circuitId || null,
+          lastCircuitFilename,
+        )
+      }
+      if (uploadedCircuits.length > 0) {
+        setSuccess(uploadedCircuits.join(' '))
+      }
       notifyWorkspace()
 
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to upload files.'
+        getApiErrorMessage(err)
       )
     } finally {
       setUploading(false)
+      setUploadProgress(null)
       event.target.value = ''
     }
   }
@@ -166,6 +352,9 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
 
     try {
       await deleteProjectFile(fileId)
+      if (selectedFile?.id === fileId) {
+        onCircuitSelected(null)
+      }
 
       // Refresh editor and Project Workspace sidebar.
       await loadFiles()
@@ -235,12 +424,14 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
             : <Upload size={15} />
           }
 
-          {uploading ? 'Uploading...' : 'Upload Netlist'}
+          {uploading
+            ? `Uploading${uploadProgress === null ? '...' : ` ${uploadProgress}%`}`
+            : 'Upload Netlist'}
 
           <input
             type="file"
             multiple
-            accept=".v,.sv,.vh,.vhd,.vhdl,.edf,.net,.blif,.txt"
+            accept=".bench,.v,.sv,.vh,.vhd,.vhdl,.edf,.net,.blif,.txt"
             onChange={handleUpload}
             disabled={uploading}
             style={{ display: 'none' }}
@@ -257,6 +448,21 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
           fontSize: '12px',
         }}>
           {error}
+        </div>
+      )}
+
+      {success && (
+        <div
+          role="status"
+          style={{
+            padding: '9px 14px',
+            color: '#176b45',
+            background: '#ecfdf3',
+            fontSize: '12px',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {success}
         </div>
       )}
 
@@ -317,7 +523,7 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
               >
                 <button
                   type="button"
-                  onClick={() => setSelectedFile(file)}
+                  onClick={() => void handleFileSelection(file)}
                   style={{
                     display: 'flex',
                     flex: 1,
@@ -386,6 +592,19 @@ function NetlistEditor({ projectId }: NetlistEditorProps) {
                   {formatSize(selectedFile.size)}
                 </span>
               </div>
+
+              {selectedFile.circuitId && (
+                <div style={{
+                  padding: '9px 15px',
+                  borderBottom: '1px solid #e5eaf0',
+                  color: '#426b53',
+                  background: '#f0faf4',
+                  fontSize: '11px',
+                  overflowWrap: 'anywhere',
+                }}>
+                  Backend circuit ID: {selectedFile.circuitId}
+                </div>
+              )}
 
               <pre style={{
                 flex: 1,

@@ -9,6 +9,7 @@ import {
   Info,
   CheckCircle2,
 } from 'lucide-react'
+import { GateShape } from './GateShape'
 
 export interface CircuitNode {
   id: string
@@ -74,56 +75,6 @@ const connections = [
   { from: 'g3', to: 'g4', path: 'M 480 220 H 625' },
   { from: 'g4', to: 'Y', path: 'M 715 220 H 785' },
 ]
-
-function GateShape({ type }: { type: string }) {
-  if (type === 'NOT') {
-    return (
-      <>
-        <path d="M 0 0 L 0 64 L 65 32 Z" fill="#183b59" stroke="#55b7e8" strokeWidth="2" />
-        <circle cx="72" cy="32" r="7" fill="#101e2d" stroke="#55b7e8" strokeWidth="2" />
-      </>
-    )
-  }
-
-  if (type === 'AND') {
-    return (
-      <path
-        d="M 0 0 H 42 A 32 32 0 0 1 42 64 H 0 Z"
-        fill="#183b59"
-        stroke="#55b7e8"
-        strokeWidth="2"
-      />
-    )
-  }
-
-  if (type === 'OR') {
-    return (
-      <path
-        d="M 0 0 Q 28 32 0 64 Q 48 64 90 32 Q 48 0 0 0 Z"
-        fill="#183b59"
-        stroke="#55b7e8"
-        strokeWidth="2"
-      />
-    )
-  }
-
-  return (
-    <>
-      <path
-        d="M 8 0 Q 36 32 8 64 Q 56 64 90 32 Q 56 0 8 0 Z"
-        fill="#183b59"
-        stroke="#55b7e8"
-        strokeWidth="2"
-      />
-      <path
-        d="M 0 0 Q 28 32 0 64"
-        fill="none"
-        stroke="#55b7e8"
-        strokeWidth="2"
-      />
-    </>
-  )
-}
 
 interface CircuitAnalyzerProps {
   onSelectionChange?: (node: CircuitNode) => void
