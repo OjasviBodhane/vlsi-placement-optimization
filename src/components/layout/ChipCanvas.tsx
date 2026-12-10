@@ -30,6 +30,7 @@ import CircuitAnalyzer, {
 } from '../analyzer/CircuitAnalyzer'
 
 import PlacementEngine from '../../features/chip-layout/PlacementEngine'
+import GNNEngine from '../../features/edge-ai/GNNEngine'
 
 interface ChipCanvasProps {
   activeModule: string
@@ -100,8 +101,8 @@ const moduleContent: Record<
     subtitle: 'GRAPH NEURAL NETWORK',
     heading: 'GNN Engine',
     description:
-      'The GNN module will process the circuit graph and learn placement-related representations.',
-    instruction: 'GNN backend integration is pending.',
+      'Explore the graph neural network dashboard and illustrative circuit graph analysis.',
+    instruction: 'GNN model integration is pending.',
     icon: BrainCircuit,
   },
 
@@ -170,6 +171,7 @@ function ChipCanvas({
   const isPlacement = activeModule === 'Placement Engine'
   const isNetlist = activeModule === 'Netlist Editor'
   const isCircuitAnalyzer = activeModule === 'Circuit Analyzer'
+  const isGNN = activeModule === 'GNN Engine'
 
   const currentModule = moduleContent[activeModule] ?? {
     subtitle: 'WORKSPACE',
@@ -216,7 +218,7 @@ function ChipCanvas({
       name: 'GNN Engine',
       description: 'Graph neural network processing',
       icon: BrainCircuit,
-      status: 'Pending',
+      status: 'Demo Ready',
     },
     {
       name: 'Multi-Objective Optimizer',
@@ -261,18 +263,20 @@ function ChipCanvas({
                 ? 'Project files'
                 : isCircuitAnalyzer
                   ? 'RTL source inspection'
-                  : isDesignManager
-                    ? 'Project overview'
-                    : 'Implementation pending'}
+                  : isGNN
+                    ? 'GNN demonstration workspace'
+                    : isDesignManager
+                      ? 'Project overview'
+                      : 'Implementation pending'}
         </div>
       </div>
 
       {/* Main Workspace */}
       <div
-      className={`canvas-workspace ${
-        isPlacement ? 'canvas-workspace-placement' : ''
-      }`}
-      key={activeModule}
+        className={`canvas-workspace ${
+          isPlacement ? 'canvas-workspace-placement' : ''
+        }`}
+        key={activeModule}
       >
         {/* Floorplan Viewer */}
         {isFloorplan && (
@@ -281,6 +285,9 @@ function ChipCanvas({
 
         {/* Placement Engine */}
         {isPlacement && <PlacementEngine />}
+
+        {/* GNN Engine */}
+        {isGNN && <GNNEngine />}
 
         {/* Netlist Editor */}
         {isNetlist && (
@@ -463,7 +470,8 @@ function ChipCanvas({
           !isFloorplan &&
           !isPlacement &&
           !isNetlist &&
-          !isCircuitAnalyzer && (
+          !isCircuitAnalyzer &&
+          !isGNN && (
             <div className="canvas-empty-state">
               <div className="canvas-empty-icon">
                 <ModuleIcon size={30} />
@@ -503,9 +511,11 @@ function ChipCanvas({
                 ? 'Source: Project Storage'
                 : isCircuitAnalyzer
                   ? 'Source: Project Storage'
-                  : isDesignManager
-                    ? 'Project Dashboard'
-                    : 'Status: Not implemented'}
+                  : isGNN
+                    ? 'Source: GNN Demo Data'
+                    : isDesignManager
+                      ? 'Project Dashboard'
+                      : 'Status: Not implemented'}
         </div>
 
         <div className="canvas-footer-right">
@@ -517,7 +527,9 @@ function ChipCanvas({
                 ? `${projectFiles.length} project files`
                 : isCircuitAnalyzer
                   ? 'RTL inspection workspace'
-                  : 'Chip Replacement Studio'}
+                  : isGNN
+                    ? 'Illustrative GNN dashboard'
+                    : 'Chip Replacement Studio'}
         </div>
       </div>
     </main>
