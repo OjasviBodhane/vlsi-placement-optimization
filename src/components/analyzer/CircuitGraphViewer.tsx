@@ -11,11 +11,13 @@ import {
 } from 'lucide-react'
 
 import {
+  getApiErrorResponse,
   getApiErrorMessage,
   processCircuitGraph,
   type CircuitGraphNode,
   type CircuitGraphResponse,
 } from '../../services/api'
+import { logExecutionEvent } from '../../services/executionLog'
 import { GateShape } from './GateShape'
 import type { CircuitNode } from './CircuitAnalyzer'
 
@@ -185,8 +187,11 @@ function CircuitGraphViewer({
     onGraphLoaded(null)
     onSelectionChange(null)
 
-    console.log('[Graph Request] circuit ID:', circuitId)
-    console.log('[Graph Request] filename:', circuitFilename)
+    logExecutionEvent(
+      'info',
+      'Graph processing',
+      `Requesting a backend graph for ${circuitFilename || circuitId}.`,
+    )
     processCircuitGraph(circuitId)
       .then((result) => {
         if (cancelled) return
@@ -198,11 +203,12 @@ function CircuitGraphViewer({
         if (!Array.isArray(result.graph.nodes) || !Array.isArray(result.graph.edges)) {
           throw new Error('Graph response is missing nodes or edges.')
         }
-        console.log('[Graph Response] circuit ID:', result.circuit_id)
-        console.log('[Graph Response] filename:', result.filename)
-        console.log('[Graph Response] parser output:', result.graph)
-        console.log('[Graph Response] node count:', result.graph.nodes.length)
-        console.log('[Graph Response] edge count:', result.graph.edges.length)
+        logExecutionEvent(
+          'success',
+          'Graph processing',
+          `${result.status}: ${result.filename} returned ${result.graph.nodes.length} nodes and ${result.graph.edges.length} edges. ${result.note}`,
+          result,
+        )
         setResponse(result)
         setSelectedNodeId(
           result.graph.nodes.find((node) => node.kind === 'gate')?.id ||
@@ -213,7 +219,14 @@ function CircuitGraphViewer({
       })
       .catch((requestError: unknown) => {
         if (cancelled) return
-        setError(getApiErrorMessage(requestError))
+        const message = getApiErrorMessage(requestError)
+        setError(message)
+        logExecutionEvent(
+          'error',
+          'Graph processing',
+          message,
+          getApiErrorResponse(requestError),
+        )
         onGraphLoaded(null)
       })
       .finally(() => {

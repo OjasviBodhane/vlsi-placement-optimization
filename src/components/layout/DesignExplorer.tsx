@@ -252,7 +252,7 @@ function DesignExplorer({
       </div>
 
       <div className="explorer-footer">
-        <span>CHIP REPLACEMENT STUDIO</span>
+        <span>CHIP PLACEMENT STUDIO</span>
         <span>EDA Workspace · v1.0</span>
       </div>
 

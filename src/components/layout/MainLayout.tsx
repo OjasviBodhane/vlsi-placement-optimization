@@ -1,5 +1,6 @@
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { LogOut } from 'lucide-react'
 
 import Topbar from './Topbar'
 import EDAMenuBar from './EDAMenuBar'
@@ -17,8 +18,18 @@ import {
   saveProject,
   setActiveProjectId,
 } from '../../services/projectStorage'
+import type { ProjectHistoryAction } from '../../services/projectHistory'
+import {
+  logExecutionEvent,
+  subscribeToExecutionLogs,
+  type ExecutionLogEntry,
+} from '../../services/executionLog'
 
-function MainLayout() {
+interface MainLayoutProps {
+  onLogout: () => void
+}
+
+function MainLayout({ onLogout }: MainLayoutProps) {
   const [selectedCircuitNode, setSelectedCircuitNode] =
     useState<CircuitNode | null>(null)
 
@@ -37,6 +48,118 @@ function MainLayout() {
 
   const [showProperties, setShowProperties] = useState(false)
   const [showConsole, setShowConsole] = useState(false)
+  const [executionLogs, setExecutionLogs] = useState<ExecutionLogEntry[]>([])
+  const historyStacks = useRef<{
+    undo: ProjectHistoryAction[]
+    redo: ProjectHistoryAction[]
+  }>({ undo: [], redo: [] })
+  const historyBusyRef = useRef(false)
+  const [historyStatus, setHistoryStatus] = useState({
+    canUndo: false,
+    canRedo: false,
+    busy: false,
+  })
+
+  const refreshHistoryStatus = useCallback(
+    (busy = historyBusyRef.current) => {
+      setHistoryStatus({
+        canUndo: historyStacks.current.undo.length > 0,
+        canRedo: historyStacks.current.redo.length > 0,
+        busy,
+      })
+    },
+    [],
+  )
+
+  const clearHistory = useCallback(() => {
+    historyStacks.current.undo = []
+    historyStacks.current.redo = []
+    historyBusyRef.current = false
+    refreshHistoryStatus(false)
+  }, [refreshHistoryStatus])
+
+  const recordHistoryAction = useCallback(
+    (action: ProjectHistoryAction) => {
+      if (!activeProject || action.projectId !== activeProject.id) return
+      historyStacks.current.undo.push(action)
+      historyStacks.current.redo = []
+      refreshHistoryStatus()
+    },
+    [activeProject, refreshHistoryStatus],
+  )
+
+  const runHistoryAction = useCallback(
+    async (direction: 'undo' | 'redo') => {
+      if (historyBusyRef.current) return
+
+      const source = historyStacks.current[direction]
+      const action = source[source.length - 1]
+      if (!action) return
+
+      historyBusyRef.current = true
+      refreshHistoryStatus(true)
+      try {
+        await action[direction]()
+        const actionIndex = source.lastIndexOf(action)
+        if (actionIndex !== -1) source.splice(actionIndex, 1)
+        historyStacks.current[direction === 'undo' ? 'redo' : 'undo'].push(action)
+        logExecutionEvent(
+          'success',
+          direction === 'undo' ? 'Undo' : 'Redo',
+          `${direction === 'undo' ? 'Undid' : 'Redid'}: ${action.label}`,
+        )
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        logExecutionEvent(
+          'error',
+          direction === 'undo' ? 'Undo' : 'Redo',
+          `Could not ${direction} "${action.label}": ${detail}`,
+        )
+      } finally {
+        historyBusyRef.current = false
+        refreshHistoryStatus(false)
+      }
+    },
+    [refreshHistoryStatus],
+  )
+
+  const handleUndo = useCallback(
+    () => runHistoryAction('undo'),
+    [runHistoryAction],
+  )
+  const handleRedo = useCallback(
+    () => runHistoryAction('redo'),
+    [runHistoryAction],
+  )
+
+  useEffect(() => subscribeToExecutionLogs((entry) => {
+    setExecutionLogs((current) => [...current, entry])
+  }), [])
+
+  useEffect(() => {
+    function handleHistoryShortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey)) return
+
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest('input, textarea, select'))
+      ) {
+        return
+      }
+
+      if (event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        void (event.shiftKey ? handleRedo() : handleUndo())
+      } else if (event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        void handleRedo()
+      }
+    }
+
+    window.addEventListener('keydown', handleHistoryShortcut)
+    return () => window.removeEventListener('keydown', handleHistoryShortcut)
+  }, [handleRedo, handleUndo])
 
   // Handle module navigation
   function handleModuleChange(module: string) {
@@ -72,6 +195,7 @@ function MainLayout() {
     }
 
     saveProject(project)
+    clearHistory()
     setActiveProjectId(project.id)
     setActiveProject(project)
     setActiveModule('Design Manager')
@@ -91,6 +215,7 @@ function MainLayout() {
     }
 
     saveProject(updatedProject)
+    clearHistory()
     setActiveProjectId(updatedProject.id)
     setActiveProject(updatedProject)
     setActiveModule('Design Manager')
@@ -103,6 +228,7 @@ function MainLayout() {
   }
 
   function returnToProjectManager() {
+    clearHistory()
     setActiveProjectId(null)
     setActiveProject(null)
     setActiveModule('Design Manager')
@@ -129,10 +255,40 @@ function MainLayout() {
 
   if (!activeProject) {
     return (
-      <ProjectLauncher
-        onCreateProject={handleCreateProject}
-        onOpenProject={handleOpenProject}
-      />
+      <>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            padding: '8px 18px',
+            background: '#142235',
+            borderBottom: '1px solid #30445d',
+          }}
+        >
+          <button
+            type="button"
+            onClick={onLogout}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              background: '#263c56',
+              color: '#ffffff',
+              border: '1px solid #49627e',
+              borderRadius: '5px',
+              padding: '7px 12px',
+              cursor: 'pointer',
+              fontSize: '12px',
+            }}
+          >
+            <LogOut size={14} /> Log out
+          </button>
+        </div>
+        <ProjectLauncher
+          onCreateProject={handleCreateProject}
+          onOpenProject={handleOpenProject}
+        />
+      </>
     )
   }
 
@@ -161,21 +317,41 @@ function MainLayout() {
           </strong>
         </div>
 
-        <button
-          type="button"
-          onClick={returnToProjectManager}
-          style={{
-            background: '#263c56',
-            color: '#ffffff',
-            border: '1px solid #49627e',
-            borderRadius: '5px',
-            padding: '7px 12px',
-            cursor: 'pointer',
-            fontSize: '12px',
-          }}
-        >
-          ← Project Manager
-        </button>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={returnToProjectManager}
+            style={{
+              background: '#263c56',
+              color: '#ffffff',
+              border: '1px solid #49627e',
+              borderRadius: '5px',
+              padding: '7px 12px',
+              cursor: 'pointer',
+              fontSize: '12px',
+            }}
+          >
+            ← Project Manager
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              background: '#263c56',
+              color: '#ffffff',
+              border: '1px solid #49627e',
+              borderRadius: '5px',
+              padding: '7px 12px',
+              cursor: 'pointer',
+              fontSize: '12px',
+            }}
+          >
+            <LogOut size={14} /> Log out
+          </button>
+        </div>
       </div>
 
       <Topbar />
@@ -183,6 +359,11 @@ function MainLayout() {
       <EDAMenuBar
         onOpenProject={returnToProjectManager}
         onSave={handleSaveProject}
+        onUndo={() => void handleUndo()}
+        onRedo={() => void handleRedo()}
+        canUndo={historyStatus.canUndo}
+        canRedo={historyStatus.canRedo}
+        historyBusy={historyStatus.busy}
       />
 
       {/* Workspace panel controls */}
@@ -252,6 +433,10 @@ function MainLayout() {
           onCircuitSelected={handleCircuitSelected}
           onGraphLoaded={setCircuitGraph}
           onCircuitSelectionChange={handleCircuitSelectionChange}
+          activeCircuitId={activeCircuitId}
+          activeCircuitFilename={activeCircuitFilename}
+          onHistoryAction={recordHistoryAction}
+          historyBusy={historyStatus.busy}
         />
 
         {showProperties && (
@@ -265,7 +450,12 @@ function MainLayout() {
       </div>
 
       {/* Console appears only when requested */}
-      {showConsole && <ExecutionConsole />}
+      {showConsole && (
+        <ExecutionConsole
+          logs={executionLogs}
+          onClear={() => setExecutionLogs([])}
+        />
+      )}
 
     </div>
   )

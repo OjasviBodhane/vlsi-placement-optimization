@@ -354,6 +354,29 @@ export async function getProjectFileContent(
   return result?.content || null
 }
 
+export async function getProjectFile(
+  fileId: string
+): Promise<ProjectFile | null> {
+  const database = await openDatabase()
+  const transaction = database.transaction('projectFiles', 'readonly')
+  const transactionDone = waitForTransaction(transaction)
+  const result = await waitForRequest(
+    transaction.objectStore('projectFiles').get(fileId)
+  )
+
+  await transactionDone
+  return result || null
+}
+
+export async function restoreProjectFile(file: ProjectFile): Promise<void> {
+  const database = await openDatabase()
+  const transaction = database.transaction('projectFiles', 'readwrite')
+  const transactionDone = waitForTransaction(transaction)
+
+  transaction.objectStore('projectFiles').put(file)
+  await transactionDone
+}
+
 export async function deleteProjectFile(
   fileId: string
 ): Promise<void> {

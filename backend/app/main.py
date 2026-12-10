@@ -1,9 +1,12 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.routes import graph, optimization, upload
+from app.routes import auth, graph, optimization, upload
 from app.schemas.circuit import HealthResponse, WelcomeResponse
 
 
@@ -35,6 +38,23 @@ app.add_middleware(
 app.include_router(upload.router, prefix="/api")
 app.include_router(graph.router, prefix="/api")
 app.include_router(optimization.router, prefix="/api")
+app.include_router(auth.router, prefix="/api")
+
+
+@app.exception_handler(RequestValidationError)
+async def redact_auth_validation_input(
+    request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    errors = exc.errors()
+    if request.url.path in {"/api/auth/signup", "/api/auth/login"}:
+        for error in errors:
+            if "input" in error:
+                error["input"] = "[redacted]"
+    return JSONResponse(
+        status_code=422,
+        content={"detail": jsonable_encoder(errors)},
+    )
 
 
 @app.get("/", response_model=WelcomeResponse, tags=["general"])

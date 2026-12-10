@@ -122,13 +122,98 @@ export interface CircuitFloorplanResponse {
   }
 }
 
+export interface AuthUser {
+  id: string
+  full_name: string
+  email: string
+}
+
+export interface SignupResponse {
+  message: string
+  user: AuthUser
+}
+
+export interface LoginResponse {
+  access_token: string
+  token_type: 'bearer'
+  user: AuthUser
+}
+
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 const apiBaseUrl = (configuredBaseUrl || 'http://127.0.0.1:8000').replace(/\/+$/, '')
+const accessTokenKey = 'vlsi_access_token'
 
 export const apiClient = axios.create({
   baseURL: apiBaseUrl,
   timeout: 30_000,
 })
+
+export function getAccessToken(): string | null {
+  return localStorage.getItem(accessTokenKey) ?? sessionStorage.getItem(accessTokenKey)
+}
+
+export function saveAccessToken(token: string, rememberMe: boolean): void {
+  clearAccessToken()
+  const storage = rememberMe ? localStorage : sessionStorage
+  storage.setItem(accessTokenKey, token)
+}
+
+export function clearAccessToken(): void {
+  localStorage.removeItem(accessTokenKey)
+  sessionStorage.removeItem(accessTokenKey)
+}
+
+apiClient.interceptors.request.use((config) => {
+  const token = getAccessToken()
+  if (token) {
+    config.headers.set('Authorization', `Bearer ${token}`)
+  }
+  return config
+})
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    if (
+      axios.isAxiosError(error) &&
+      error.response?.status === 401 &&
+      getAccessToken()
+    ) {
+      clearAccessToken()
+      window.dispatchEvent(new Event('auth:unauthorized'))
+    }
+    return Promise.reject(error)
+  },
+)
+
+export async function signup(
+  fullName: string,
+  email: string,
+  password: string,
+): Promise<SignupResponse> {
+  const response = await apiClient.post<SignupResponse>('/api/auth/signup', {
+    full_name: fullName,
+    email,
+    password,
+  })
+  return response.data
+}
+
+export async function login(
+  email: string,
+  password: string,
+): Promise<LoginResponse> {
+  const response = await apiClient.post<LoginResponse>('/api/auth/login', {
+    email,
+    password,
+  })
+  return response.data
+}
+
+export async function getCurrentUser(): Promise<AuthUser> {
+  const response = await apiClient.get<AuthUser>('/api/auth/me')
+  return response.data
+}
 
 export function getApiErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
@@ -164,6 +249,10 @@ export function getApiErrorMessage(error: unknown): string {
 
 export function getApiErrorStatus(error: unknown): number | undefined {
   return axios.isAxiosError(error) ? error.response?.status : undefined
+}
+
+export function getApiErrorResponse(error: unknown): unknown {
+  return axios.isAxiosError(error) ? error.response?.data : undefined
 }
 
 export async function uploadCircuit(

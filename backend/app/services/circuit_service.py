@@ -50,6 +50,7 @@ class CircuitSynthesisTimeoutError(Exception):
 @dataclass
 class CircuitRecord:
     circuit_id: str
+    owner_id: str
     filename: str
     path: Path
     size_bytes: int
@@ -60,7 +61,7 @@ class CircuitRecord:
 _circuits: dict[str, CircuitRecord] = {}
 
 
-async def save_uploaded_circuit(file: UploadFile) -> CircuitRecord:
+async def save_uploaded_circuit(file: UploadFile, owner_id: str) -> CircuitRecord:
     filename = Path(file.filename or "").name
     if not filename:
         raise CircuitValidationError("A filename is required.")
@@ -100,6 +101,7 @@ async def save_uploaded_circuit(file: UploadFile) -> CircuitRecord:
 
     record = CircuitRecord(
         circuit_id=circuit_id,
+        owner_id=owner_id,
         filename=filename,
         path=destination,
         size_bytes=size_bytes,
@@ -108,9 +110,13 @@ async def save_uploaded_circuit(file: UploadFile) -> CircuitRecord:
     return record
 
 
-def get_circuit(circuit_id: str, require_graph: bool = False) -> CircuitRecord:
+def get_circuit(
+    circuit_id: str,
+    owner_id: str,
+    require_graph: bool = False,
+) -> CircuitRecord:
     circuit = _circuits.get(circuit_id)
-    if circuit is None:
+    if circuit is None or circuit.owner_id != owner_id:
         raise CircuitNotFoundError(
             "Circuit not found. Upload it again; uploaded circuit IDs are kept in memory."
         )
@@ -121,8 +127,8 @@ def get_circuit(circuit_id: str, require_graph: bool = False) -> CircuitRecord:
     return circuit
 
 
-def prepare_circuit_graph(circuit_id: str) -> tuple[CircuitRecord, dict]:
-    circuit = get_circuit(circuit_id)
+def prepare_circuit_graph(circuit_id: str, owner_id: str) -> tuple[CircuitRecord, dict]:
+    circuit = get_circuit(circuit_id, owner_id)
     if circuit.path.suffix.lower() in VERILOG_SUFFIXES:
         module_name, graph = _synthesize_verilog(circuit)
         parser_name = "Yosys"
@@ -147,15 +153,15 @@ def prepare_circuit_graph(circuit_id: str) -> tuple[CircuitRecord, dict]:
     return circuit, graph
 
 
-def prepare_circuit_floorplan(circuit_id: str) -> tuple[CircuitRecord, dict]:
-    circuit = get_circuit(circuit_id)
+def prepare_circuit_floorplan(circuit_id: str, owner_id: str) -> tuple[CircuitRecord, dict]:
+    circuit = get_circuit(circuit_id, owner_id)
     if circuit.path.suffix.lower() not in VERILOG_SUFFIXES:
         raise CircuitParseError(
             "Initial floorplan generation currently requires a Verilog `.v` or `.sv` file."
         )
 
     if circuit.graph is None:
-        circuit, graph = prepare_circuit_graph(circuit_id)
+        circuit, graph = prepare_circuit_graph(circuit_id, owner_id)
     else:
         graph = circuit.graph
 

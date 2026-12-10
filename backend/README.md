@@ -13,11 +13,23 @@ GNNExplainer, or physical placement optimization.
 - `app/routes/graph.py` parses an uploaded circuit and returns its graph.
 - `app/routes/optimization.py` defines the optimization API. It responds with
   HTTP 501 and an explicit explanation until a real optimizer is integrated.
+- `app/routes/auth.py` provides SQLite-backed signup, login, and current-user
+  endpoints. Circuit and optimization endpoints require a valid Bearer token.
+- `app/services/auth_service.py` stores Argon2-hashed account passwords and
+  creates/verifies JWT access tokens.
 - `app/services/circuit_service.py` handles file storage and deterministic
   parsing of the supported BENCH subset.
 - `app/schemas/circuit.py` defines the Pydantic request and response models.
 - `uploads/` is where uploaded files are stored.
-- `requirements.txt` lists only the packages needed to run this API.
+- `requirements.txt` lists the packages needed to run this API.
+
+Authentication requires `JWT_SECRET_KEY` to be set in the environment. The
+user database is created at `data/users.sqlite3` by default; set
+`AUTH_DATABASE_PATH` to use a different SQLite file. Access tokens expire
+after 30 minutes by default; configure `JWT_ACCESS_TOKEN_MINUTES` to change it.
+Uploaded circuits are scoped to the account that uploaded them; another
+authenticated account receives the same not-found response as an unknown
+circuit ID. Do not use a development secret in production.
 
 The current parser supports the basic BENCH statements `INPUT(name)`,
 `OUTPUT(name)`, and `net = GATE(input1,input2)`, with `#` comments. Uploads
@@ -42,6 +54,7 @@ py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+$env:JWT_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(32))"
 python -m uvicorn app.main:app --reload
 ```
 
@@ -56,12 +69,23 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 When the server starts, open **http://127.0.0.1:8000/docs** for interactive API
 documentation. Stop the server with `Ctrl+C`.
 
+## Authentication and API access
+
+Create an account with `POST /api/auth/signup`, then log in with
+`POST /api/auth/login` to receive an access token. Send that token as
+`Authorization: Bearer <access_token>` when calling circuit upload, circuit
+information, graph processing, floorplan, or optimization endpoints. Use
+`GET /api/auth/me` to validate the current token.
+
 ## Test each API in Swagger
 
 1. **Welcome:** expand `GET /` and select **Try it out**, then **Execute**.
    The response should contain a welcome message.
 2. **Health:** execute `GET /health`. The response should be `{"status":"ok"}`.
-3. **Upload:** create a plain-text file named `sample.bench` with this content:
+3. **Sign up and log in:** create an account with `POST /api/auth/signup`, then
+   log in with `POST /api/auth/login`. Select **Authorize** in Swagger and enter
+   the returned token prefixed by `Bearer `.
+4. **Upload:** create a plain-text file named `sample.bench` with this content:
 
    ```text
    INPUT(a)
@@ -72,16 +96,16 @@ documentation. Stop the server with `Ctrl+C`.
 
    Expand `POST /api/circuits/upload`, choose **Try it out**, select the file,
    and click **Execute**. Copy the `circuit_id` from the response.
-4. **Prepare the graph:** expand
+5. **Prepare the graph:** expand
    `POST /api/circuits/{circuit_id}/process`, paste that ID into the path field,
    and click **Execute**. The response should contain two input nodes, one gate
    node, and two input-to-gate edges. This is parsed connectivity, not an AI
    prediction.
-5. **Start optimization:** expand `POST /api/optimization/start`, use
+6. **Start optimization:** expand `POST /api/optimization/start`, use
    **Try it out**, and provide `{"circuit_id":"<the ID from upload>"}`. After
    the graph has been prepared, the response is HTTP 501 with
    `status: "not_implemented"`. No optimization is run.
-6. **Retrieve results:** try `GET /api/optimization/{optimization_id}` and
+7. **Retrieve results:** try `GET /api/optimization/{optimization_id}` and
    `GET /api/optimization/{optimization_id}/metrics` with any example ID. Both
    return HTTP 501; no result or candidate metrics are fabricated.
 

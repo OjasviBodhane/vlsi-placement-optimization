@@ -1,5 +1,7 @@
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
+from app.routes.auth import get_current_user
+from app.schemas.auth import UserResponse
 from app.schemas.circuit import CircuitInfoResponse, CircuitUploadResponse
 from app.services.circuit_service import (
     CircuitStorageError,
@@ -10,7 +12,11 @@ from app.services.circuit_service import (
 )
 
 
-router = APIRouter(prefix="/circuits", tags=["circuits"])
+router = APIRouter(
+    prefix="/circuits",
+    tags=["circuits"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 @router.get(
@@ -18,9 +24,12 @@ router = APIRouter(prefix="/circuits", tags=["circuits"])
     response_model=CircuitInfoResponse,
     summary="Retrieve uploaded circuit information",
 )
-async def get_circuit_info(circuit_id: str) -> CircuitInfoResponse:
+async def get_circuit_info(
+    circuit_id: str,
+    user: UserResponse = Depends(get_current_user),
+) -> CircuitInfoResponse:
     try:
-        circuit = get_circuit(circuit_id)
+        circuit = get_circuit(circuit_id, user.id)
     except CircuitNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 
@@ -45,9 +54,10 @@ async def upload_circuit(
         ...,
         description="A `.bench` file, BENCH-formatted `.txt`, or Verilog `.v`/`.sv` file",
     ),
+    user: UserResponse = Depends(get_current_user),
 ) -> CircuitUploadResponse:
     try:
-        circuit = await save_uploaded_circuit(file)
+        circuit = await save_uploaded_circuit(file, user.id)
     except CircuitValidationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except CircuitStorageError as exc:

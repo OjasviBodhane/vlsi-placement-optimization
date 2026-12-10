@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { Loader2, Play, TriangleAlert } from 'lucide-react'
 
 import {
+  getApiErrorResponse,
   getApiErrorMessage,
   getApiErrorStatus,
   startOptimization,
 } from '../../services/api'
+import { logExecutionEvent } from '../../services/executionLog'
 
 interface OptimizationPanelProps {
   circuitId: string | null
@@ -26,16 +28,41 @@ function OptimizationPanel({
     setLoading(true)
     setMessage('')
     setError('')
+    logExecutionEvent(
+      'info',
+      'Optimization',
+      `Requesting optimization status for circuit ${circuitId}.`,
+    )
 
     try {
       const result = await startOptimization(circuitId)
-      setMessage(`Optimization not implemented yet. ${result.message}`)
+      const message = `Optimization status: ${result.status}. ${result.message}`
+      setMessage(message)
+      logExecutionEvent(
+        result.status === 'not_implemented' ? 'warning' : 'success',
+        'Optimization',
+        message,
+        result,
+      )
     } catch (requestError: unknown) {
       const detail = getApiErrorMessage(requestError)
-      if (getApiErrorStatus(requestError) === 501) {
+      const status = getApiErrorStatus(requestError)
+      if (status === 501) {
         setMessage(`Optimization not implemented yet. ${detail}`)
+        logExecutionEvent(
+          'warning',
+          'Optimization',
+          `HTTP 501: ${detail}`,
+          getApiErrorResponse(requestError),
+        )
       } else {
         setError(detail)
+        logExecutionEvent(
+          'error',
+          'Optimization',
+          status ? `HTTP ${status}: ${detail}` : detail,
+          getApiErrorResponse(requestError),
+        )
       }
     } finally {
       setLoading(false)

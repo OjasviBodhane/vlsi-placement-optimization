@@ -6,8 +6,8 @@ function Topbar() {
     <header className="topbar">
       <div className="topbar-left">
         <div>
-          <h2>Chip Replacement Studio</h2>
-          <p>Intelligent Multi-Objective Chip Placement Optimization</p>
+          <h2>Chip Placement Studio</h2>
+          <p>Integrated circuit analysis and placement workflow</p>
         </div>
       </div>
 

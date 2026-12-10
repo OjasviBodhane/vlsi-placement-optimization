@@ -12,6 +12,7 @@ In one terminal, start the backend from the `backend` directory:
 ```powershell
 python -m pip install -r requirements.txt
 .\.venv\Scripts\Activate.ps1
+$env:JWT_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(32))"
 python -m uvicorn app.main:app --reload
 ```
 
@@ -28,6 +29,12 @@ circuits or BENCH-formatted `.txt` files for parsing, or `.v`/`.sv` RTL files
 for synthesis with Yosys and graph extraction. Verilog files named `.v.txt`
 are also recognized when uploaded through the Netlist Editor. GNN inference
 and placement optimization are not implemented yet.
+
+Create an account and log in through the frontend. The backend stores account
+records in `backend/data/users.sqlite3` and requires the `JWT_SECRET_KEY`
+environment variable for login and token validation. The signup, login, and
+current-user endpoints are `POST /api/auth/signup`, `POST /api/auth/login`,
+and `GET /api/auth/me`.
 
 After uploading a Verilog `.v` or `.sv` file, the Floorplan Viewer requests
 `GET /api/circuits/{circuit_id}/floorplan`. The backend uses the processed

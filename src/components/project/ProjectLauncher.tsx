@@ -79,7 +79,7 @@ function ProjectLauncher({
             <CircuitBoard size={19} />
           </div>
 
-          <span>CHIP REPLACEMENT STUDIO</span>
+          <span>CHIP PLACEMENT STUDIO</span>
           <span className="app-version">v1.0</span>
         </div>
 
@@ -388,7 +388,7 @@ function ProjectLauncher({
               SYSTEM STATUS: READY
             </span>
 
-            <span>CHIP REPLACEMENT STUDIO · VLSI DESIGN ENVIRONMENT</span>
+            <span>CHIP PLACEMENT STUDIO · VLSI DESIGN ENVIRONMENT</span>
           </footer>
 
         </section>
@@ -552,7 +552,7 @@ function ProjectLauncher({
           Local Workspace
         </div>
 
-        <div>Chip Replacement Studio v1.0.0</div>
+        <div>Chip Placement Studio v1.0.0</div>
       </footer>
 
     </main>

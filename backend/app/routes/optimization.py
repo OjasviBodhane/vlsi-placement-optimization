@@ -1,6 +1,8 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 
+from app.routes.auth import get_current_user
+from app.schemas.auth import UserResponse
 from app.schemas.circuit import (
     CandidateMetricsResponse,
     OptimizationResultResponse,
@@ -10,7 +12,11 @@ from app.schemas.circuit import (
 from app.services.circuit_service import CircuitNotFoundError, get_circuit
 
 
-router = APIRouter(prefix="/optimization", tags=["optimization"])
+router = APIRouter(
+    prefix="/optimization",
+    tags=["optimization"],
+    dependencies=[Depends(get_current_user)],
+)
 NOT_IMPLEMENTED_MESSAGE = (
     "The optimization engine is not implemented yet. No optimization was run "
     "and no candidate metrics are available."
@@ -25,9 +31,10 @@ NOT_IMPLEMENTED_MESSAGE = (
 )
 async def start_optimization(
     request: OptimizationStartRequest,
+    user: UserResponse = Depends(get_current_user),
 ) -> OptimizationStartResponse | JSONResponse:
     try:
-        get_circuit(request.circuit_id, require_graph=True)
+        get_circuit(request.circuit_id, user.id, require_graph=True)
     except CircuitNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 

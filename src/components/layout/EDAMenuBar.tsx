@@ -10,11 +10,21 @@ import {
 interface EDAMenuBarProps {
   onOpenProject: () => void
   onSave: () => void
+  onUndo: () => void
+  onRedo: () => void
+  canUndo: boolean
+  canRedo: boolean
+  historyBusy: boolean
 }
 
 function EDAMenuBar({
   onOpenProject,
   onSave,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  historyBusy,
 }: EDAMenuBarProps) {
   return (
     <section className="eda-menu-bar">
@@ -48,8 +58,10 @@ function EDAMenuBar({
           <button
             type="button"
             className="eda-icon-button"
-            title="Undo will be available when editing history is implemented"
-            disabled
+            onClick={onUndo}
+            title={canUndo ? 'Undo the last project file change' : 'Nothing to undo'}
+            aria-label="Undo"
+            disabled={!canUndo || historyBusy}
           >
             <Undo2 size={17} />
           </button>
@@ -57,8 +69,10 @@ function EDAMenuBar({
           <button
             type="button"
             className="eda-icon-button"
-            title="Redo will be available when editing history is implemented"
-            disabled
+            onClick={onRedo}
+            title={canRedo ? 'Redo the last undone project file change' : 'Nothing to redo'}
+            aria-label="Redo"
+            disabled={!canRedo || historyBusy}
           >
             <Redo2 size={17} />
           </button>

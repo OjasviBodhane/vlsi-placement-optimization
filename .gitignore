@@ -3,21 +3,48 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+env/
+ENV/
 backend/.venv/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+coverage/
 
 # Environment
 .env
+.env.*
+*.env
+*.env.*
+!.env.example
 
 # Node
 node_modules/
 dist/
+.vite/
 
 # IDE
 .vscode/
+.idea/
 
 # Uploaded circuit files
 backend/uploads/*
 !backend/uploads/.gitkeep
+
+# Local databases may contain registered-user information
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-*
+*.sqlite3-*
+*.db-*
+backend/data/*.sqlite3
+
+# TypeScript build metadata
 *.tsbuildinfo

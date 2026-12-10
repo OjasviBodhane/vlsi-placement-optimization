@@ -1,5 +1,7 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.routes.auth import get_current_user
+from app.schemas.auth import UserResponse
 from app.schemas.circuit import CircuitFloorplanResponse, CircuitGraphResponse
 from app.services.circuit_service import (
     CircuitNotFoundError,
@@ -11,7 +13,11 @@ from app.services.circuit_service import (
 )
 
 
-router = APIRouter(prefix="/circuits", tags=["circuits"])
+router = APIRouter(
+    prefix="/circuits",
+    tags=["circuits"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 @router.post(
@@ -19,9 +25,12 @@ router = APIRouter(prefix="/circuits", tags=["circuits"])
     response_model=CircuitGraphResponse,
     summary="Parse a circuit and prepare its connectivity graph",
 )
-async def process_circuit(circuit_id: str) -> CircuitGraphResponse:
+async def process_circuit(
+    circuit_id: str,
+    user: UserResponse = Depends(get_current_user),
+) -> CircuitGraphResponse:
     try:
-        circuit, graph = prepare_circuit_graph(circuit_id)
+        circuit, graph = prepare_circuit_graph(circuit_id, user.id)
     except CircuitNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except CircuitParseError as exc:
@@ -58,9 +67,12 @@ async def process_circuit(circuit_id: str) -> CircuitGraphResponse:
     response_model=CircuitFloorplanResponse,
     summary="Generate a deterministic initial floorplan from synthesized cells",
 )
-async def get_circuit_floorplan(circuit_id: str) -> CircuitFloorplanResponse:
+async def get_circuit_floorplan(
+    circuit_id: str,
+    user: UserResponse = Depends(get_current_user),
+) -> CircuitFloorplanResponse:
     try:
-        circuit, floorplan = prepare_circuit_floorplan(circuit_id)
+        circuit, floorplan = prepare_circuit_floorplan(circuit_id, user.id)
     except CircuitNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except CircuitParseError as exc:

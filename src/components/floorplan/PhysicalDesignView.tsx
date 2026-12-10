@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
 import {
+  getApiErrorResponse,
   getApiErrorMessage,
   getCircuitFloorplan,
   type CircuitFloorplanResponse,
 } from '../../services/api'
+import { logExecutionEvent } from '../../services/executionLog'
 
 interface PhysicalDesignViewProps {
   circuitId: string | null
@@ -54,6 +56,11 @@ function PhysicalDesignView({
     }
 
     setLoading(true)
+    logExecutionEvent(
+      'info',
+      'Floorplan',
+      `Requesting the backend floorplan for ${circuitFilename ?? circuitId}.`,
+    )
     getCircuitFloorplan(circuitId)
       .then((response) => {
         if (response.circuit_id !== circuitId) {
@@ -67,12 +74,27 @@ function PhysicalDesignView({
         ) {
           throw new Error('The backend returned an invalid floorplan response.')
         }
-        if (!cancelled) setDesign(response)
+        if (!cancelled) {
+          setDesign(response)
+          logExecutionEvent(
+            'success',
+            'Floorplan',
+            `${response.note} ${response.statistics.total_cells} cells and ${response.statistics.total_connections} connections returned.`,
+            response,
+          )
+        }
       })
       .catch((requestError: unknown) => {
         if (!cancelled) {
           setDesign(null)
-          setError(getApiErrorMessage(requestError))
+          const message = getApiErrorMessage(requestError)
+          setError(message)
+          logExecutionEvent(
+            'error',
+            'Floorplan',
+            message,
+            getApiErrorResponse(requestError),
+          )
         }
       })
       .finally(() => {

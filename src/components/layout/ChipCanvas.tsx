@@ -28,6 +28,7 @@ import {
   getApiErrorMessage,
   type CircuitInfoResponse,
 } from '../../services/api'
+import type { ProjectHistoryAction } from '../../services/projectHistory'
 
 import PhysicalDesignView from '../floorplan/PhysicalDesignView'
 import NetlistEditor from '../netlist/NetlistEditor'
@@ -52,6 +53,10 @@ interface ChipCanvasProps {
   ) => void
   onGraphLoaded: (graph: CircuitGraphResponse['graph'] | null) => void
   onCircuitSelectionChange: (node: CircuitNode | null) => void
+  activeCircuitId: string | null
+  activeCircuitFilename: string | null
+  onHistoryAction: (action: ProjectHistoryAction) => void
+  historyBusy: boolean
 }
 
 const workflow = [
@@ -181,11 +186,20 @@ function DesignManagerDashboard({
       }
     }
 
+    function handleProjectFilesUpdated() {
+      void loadProjectFiles()
+    }
+
     void checkBackend()
     loadProjectFiles()
+    window.addEventListener('project-files-updated', handleProjectFilesUpdated)
 
     return () => {
       cancelled = true
+      window.removeEventListener(
+        'project-files-updated',
+        handleProjectFilesUpdated,
+      )
     }
   }, [projectId])
 
@@ -585,6 +599,10 @@ function ChipCanvas({
   onCircuitSelected,
   onGraphLoaded,
   onCircuitSelectionChange,
+  activeCircuitId,
+  activeCircuitFilename,
+  onHistoryAction,
+  historyBusy,
 }: ChipCanvasProps) {
   const isDesignManager = activeModule === 'Design Manager'
   const isFloorplan = activeModule === 'Floorplan Viewer'
@@ -647,6 +665,10 @@ function ChipCanvas({
               <NetlistEditor
                 projectId={projectId}
                 onCircuitSelected={onCircuitSelected}
+                activeCircuitId={activeCircuitId}
+                activeCircuitFilename={activeCircuitFilename}
+                onHistoryAction={onHistoryAction}
+                historyBusy={historyBusy}
               />
             ) : isCircuitAnalyzer && circuitId ? (
               <CircuitGraphViewer

@@ -12,13 +12,18 @@ import {
 
 import {
   getProjectFiles,
+  getProjectFile,
   getProjectFileContent,
   saveProjectFile,
+  restoreProjectFile,
   setProjectFileCircuitId,
   deleteProjectFile,
   type ProjectFile,
 } from '../../services/projectStorage'
+import type { ProjectHistoryAction } from '../../services/projectHistory'
+import { logExecutionEvent } from '../../services/executionLog'
 import {
+  getApiErrorResponse,
   getApiErrorStatus,
   getApiErrorMessage,
   getCircuitInfo,
@@ -27,6 +32,10 @@ import {
 
 interface NetlistEditorProps {
   projectId: string
+  activeCircuitId: string | null
+  activeCircuitFilename: string | null
+  onHistoryAction: (action: ProjectHistoryAction) => void
+  historyBusy: boolean
   onCircuitSelected: (
     circuitId: string | null,
     filename?: string | null,
@@ -68,6 +77,10 @@ function isBenchFormattedText(contents: string): boolean {
 
 function NetlistEditor({
   projectId,
+  activeCircuitId,
+  activeCircuitFilename,
+  onHistoryAction,
+  historyBusy,
   onCircuitSelected,
 }: NetlistEditorProps) {
   const [files, setFiles] = useState<ProjectFile[]>([])
@@ -83,6 +96,70 @@ function NetlistEditor({
   // Notify the Project Workspace sidebar about file changes.
   function notifyWorkspace() {
     window.dispatchEvent(new Event('project-files-updated'))
+  }
+
+  function notifyWorkspaceAfterHistory() {
+    notifyWorkspace()
+    window.dispatchEvent(new Event('project-files-history-updated'))
+  }
+
+  function recordFileAddition(
+    file: ProjectFile,
+    previousSelection: { id: string | null; filename: string | null },
+    nextSelection: { id: string | null; filename: string | null },
+  ) {
+    const selectionChanged =
+      previousSelection.id !== nextSelection.id ||
+      previousSelection.filename !== nextSelection.filename
+
+    onHistoryAction({
+      projectId,
+      label: `Add ${file.name}`,
+      undo: async () => {
+        await deleteProjectFile(file.id)
+        notifyWorkspaceAfterHistory()
+        if (selectionChanged) {
+          onCircuitSelected(previousSelection.id, previousSelection.filename)
+        }
+      },
+      redo: async () => {
+        await restoreProjectFile(file)
+        notifyWorkspaceAfterHistory()
+        if (selectionChanged) {
+          onCircuitSelected(nextSelection.id, nextSelection.filename)
+        }
+      },
+    })
+  }
+
+  function recordFileUpdate(
+    previousFile: ProjectFile,
+    updatedFile: ProjectFile,
+    previousSelection: { id: string | null; filename: string | null },
+    nextSelection: { id: string | null; filename: string | null },
+  ) {
+    const selectionChanged =
+      previousSelection.id !== nextSelection.id ||
+      previousSelection.filename !== nextSelection.filename
+
+    onHistoryAction({
+      projectId,
+      label: `Prepare ${updatedFile.name} for analysis`,
+      undo: async () => {
+        await restoreProjectFile(previousFile)
+        notifyWorkspaceAfterHistory()
+        if (selectionChanged) {
+          onCircuitSelected(previousSelection.id, previousSelection.filename)
+        }
+      },
+      redo: async () => {
+        await restoreProjectFile(updatedFile)
+        notifyWorkspaceAfterHistory()
+        if (selectionChanged) {
+          onCircuitSelected(nextSelection.id, nextSelection.filename)
+        }
+      },
+    })
   }
 
   async function loadFiles(restoreCircuit = false): Promise<ProjectFile[]> {
@@ -133,8 +210,23 @@ function NetlistEditor({
 
     void loadFiles(true)
 
+    function handleProjectFilesUpdated() {
+      void loadFiles()
+    }
+
+    window.addEventListener(
+      'project-files-history-updated',
+      handleProjectFilesUpdated,
+    )
+
     // Reload when the active project changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      window.removeEventListener(
+        'project-files-history-updated',
+        handleProjectFilesUpdated,
+      )
+    }
   }, [projectId])
 
   // Load selected file contents.
@@ -170,7 +262,13 @@ function NetlistEditor({
   }, [selectedFile])
 
   async function handleFileSelection(file: ProjectFile) {
+    if (historyBusy || uploading) return
+
     const requestId = ++selectionRequest.current
+    const previousSelection = {
+      id: activeCircuitId,
+      filename: activeCircuitFilename,
+    }
     setSelectedFile(file)
     setError('')
     setSuccess('')
@@ -187,14 +285,22 @@ function NetlistEditor({
             onCircuitSelected(null, file.name)
             setError(getApiErrorMessage(verificationError))
           }
+          logExecutionEvent(
+            'error',
+            'Circuit lookup',
+            getApiErrorMessage(verificationError),
+            getApiErrorResponse(verificationError),
+          )
           return
         }
       }
     }
 
-    onCircuitSelected(null, file.name)
     const extension = file.name.substring(file.name.lastIndexOf('.')).toLowerCase()
-    if (!backendCircuitExtensions.has(extension) && extension !== '.txt') return
+    if (!backendCircuitExtensions.has(extension) && extension !== '.txt') {
+      onCircuitSelected(null, file.name)
+      return
+    }
 
     try {
       const content = await getProjectFileContent(file.id)
@@ -207,13 +313,21 @@ function NetlistEditor({
         extension === '.txt' &&
         !isVerilogTextFile(file.name) &&
         !isBenchFormattedText(source)
-      ) return
+      ) {
+        onCircuitSelected(null, file.name)
+        return
+      }
       if (content.size > maxCircuitFileSize) {
         throw new Error('The maximum circuit upload size is 10 MB.')
       }
 
       setUploading(true)
       setUploadProgress(0)
+      logExecutionEvent(
+        'info',
+        'Circuit upload',
+        `Uploading saved circuit ${file.name} to the backend.`,
+      )
       const uploaded = await uploadCircuit(
         getBackendUploadFile(
           new File([content], file.name, { type: file.type }),
@@ -225,19 +339,37 @@ function NetlistEditor({
         uploaded.circuit_id,
       )
 
-      if (requestId !== selectionRequest.current) return
-
+      const nextSelection = {
+        id: uploaded.circuit_id,
+        filename: uploaded.filename,
+      }
+      recordFileUpdate(file, updatedFile, previousSelection, nextSelection)
       setFiles((currentFiles) =>
         currentFiles.map((currentFile) =>
           currentFile.id === updatedFile.id ? updatedFile : currentFile,
         ),
       )
-      setSelectedFile(updatedFile)
-      onCircuitSelected(uploaded.circuit_id, uploaded.filename)
-      setSuccess(
-        `${uploaded.filename} was uploaded for graph processing. Circuit ID: ${uploaded.circuit_id}`,
+      notifyWorkspace()
+      logExecutionEvent(
+        'success',
+        'Circuit upload',
+        uploaded.message,
+        uploaded,
       )
+      if (requestId === selectionRequest.current) {
+        setSelectedFile(updatedFile)
+        onCircuitSelected(uploaded.circuit_id, uploaded.filename)
+        setSuccess(
+          `${uploaded.filename} was uploaded for graph processing. Circuit ID: ${uploaded.circuit_id}`,
+        )
+      }
     } catch (selectionError) {
+      logExecutionEvent(
+        'error',
+        'Circuit upload',
+        getApiErrorMessage(selectionError),
+        getApiErrorResponse(selectionError),
+      )
       if (requestId === selectionRequest.current) {
         setError(getApiErrorMessage(selectionError))
       }
@@ -253,16 +385,22 @@ function NetlistEditor({
   async function handleUpload(
     event: ChangeEvent<HTMLInputElement>
   ) {
+    if (historyBusy || uploading) return
+
     selectionRequest.current += 1
     const selectedFiles = Array.from(event.target.files || [])
 
     if (selectedFiles.length === 0) return
 
-    onCircuitSelected(null, selectedFiles[0].name)
     setError('')
     setSuccess('')
     setUploading(true)
     setUploadProgress(null)
+    let filesChanged = false
+    let selectionAfter = {
+      id: activeCircuitId,
+      filename: activeCircuitFilename,
+    }
 
     try {
       const backendFiles = new Set<File>()
@@ -287,33 +425,52 @@ function NetlistEditor({
       }
 
       let lastSavedFile: ProjectFile | null = null
-      let lastCircuitFilename: string | null = null
       const uploadedCircuits: string[] = []
 
       for (const file of selectedFiles) {
+        const previousSelection = selectionAfter
         if (backendFiles.has(file)) {
           setUploadProgress(0)
+          logExecutionEvent(
+            'info',
+            'Circuit upload',
+            `Uploading ${file.name} to the backend.`,
+          )
           const uploaded = await uploadCircuit(
             getBackendUploadFile(file),
             setUploadProgress,
           )
-          console.log('[Upload] filename:', uploaded.filename)
-          console.log('[Upload] circuit ID:', uploaded.circuit_id)
-          onCircuitSelected(uploaded.circuit_id, uploaded.filename)
-
           const savedFile = await saveProjectFile(
             projectId,
             file,
             uploaded.circuit_id,
           )
+          filesChanged = true
+          selectionAfter = {
+            id: uploaded.circuit_id,
+            filename: uploaded.filename,
+          }
+          recordFileAddition(savedFile, previousSelection, selectionAfter)
+          onCircuitSelected(selectionAfter.id, selectionAfter.filename)
+          logExecutionEvent(
+            'success',
+            'Circuit upload',
+            uploaded.message,
+            uploaded,
+          )
           lastSavedFile = savedFile
-          lastCircuitFilename = uploaded.filename
           uploadedCircuits.push(
             `${uploaded.filename} — ${uploaded.message} Circuit ID: ${uploaded.circuit_id}`,
           )
-          onCircuitSelected(uploaded.circuit_id, uploaded.filename)
         } else {
-          await saveProjectFile(projectId, file)
+          const savedFile = await saveProjectFile(projectId, file)
+          filesChanged = true
+          recordFileAddition(savedFile, previousSelection, previousSelection)
+          logExecutionEvent(
+            'success',
+            'Project file',
+            `${file.name} was saved to this project.`,
+          )
         }
       }
 
@@ -321,10 +478,6 @@ function NetlistEditor({
       await loadFiles()
       if (lastSavedFile) {
         setSelectedFile(lastSavedFile)
-        onCircuitSelected(
-          lastSavedFile.circuitId || null,
-          lastCircuitFilename,
-        )
       }
       if (uploadedCircuits.length > 0) {
         setSuccess(uploadedCircuits.join(' '))
@@ -332,9 +485,18 @@ function NetlistEditor({
       notifyWorkspace()
 
     } catch (err) {
-      setError(
-        getApiErrorMessage(err)
+      const message = getApiErrorMessage(err)
+      setError(message)
+      logExecutionEvent(
+        'error',
+        'Circuit upload',
+        message,
+        getApiErrorResponse(err),
       )
+      if (filesChanged) {
+        await loadFiles()
+        notifyWorkspace()
+      }
     } finally {
       setUploading(false)
       setUploadProgress(null)
@@ -344,6 +506,8 @@ function NetlistEditor({
 
   // Delete a file.
   async function handleDelete(fileId: string) {
+    if (historyBusy || uploading) return
+
     const confirmed = window.confirm(
       'Are you sure you want to delete this file from the project?'
     )
@@ -351,17 +515,58 @@ function NetlistEditor({
     if (!confirmed) return
 
     try {
+      const file = await getProjectFile(fileId)
+      if (!file) {
+        throw new Error('The selected project file could not be found.')
+      }
+
+      const previousSelection = {
+        id: activeCircuitId,
+        filename: activeCircuitFilename,
+      }
+      const selectionChanged =
+        selectedFile?.id === fileId ||
+        (Boolean(file.circuitId) && activeCircuitId === file.circuitId)
+      const nextSelection = selectionChanged
+        ? { id: null, filename: null }
+        : previousSelection
+
       await deleteProjectFile(fileId)
-      if (selectedFile?.id === fileId) {
-        onCircuitSelected(null)
+      onHistoryAction({
+        projectId,
+        label: `Delete ${file.name}`,
+        undo: async () => {
+          await restoreProjectFile(file)
+          notifyWorkspaceAfterHistory()
+          if (selectionChanged) {
+            onCircuitSelected(previousSelection.id, previousSelection.filename)
+          }
+        },
+        redo: async () => {
+          await deleteProjectFile(file.id)
+          notifyWorkspaceAfterHistory()
+          if (selectionChanged) {
+            onCircuitSelected(nextSelection.id, nextSelection.filename)
+          }
+        },
+      })
+      if (selectionChanged) {
+        onCircuitSelected(nextSelection.id, nextSelection.filename)
       }
 
       // Refresh editor and Project Workspace sidebar.
       await loadFiles()
       notifyWorkspace()
+      logExecutionEvent(
+        'success',
+        'Project file',
+        `${file.name} was deleted from this project. Undo is available.`,
+      )
 
-    } catch {
-      setError('Unable to delete the selected file.')
+    } catch (deleteError) {
+      const message = getApiErrorMessage(deleteError)
+      setError(message)
+      logExecutionEvent('error', 'Project file', message)
     }
   }
 
@@ -416,8 +621,8 @@ function NetlistEditor({
           background: '#2878ce',
           color: '#ffffff',
           fontSize: '12px',
-          cursor: uploading ? 'wait' : 'pointer',
-          opacity: uploading ? 0.7 : 1,
+          cursor: uploading || historyBusy ? 'wait' : 'pointer',
+          opacity: uploading || historyBusy ? 0.7 : 1,
         }}>
           {uploading
             ? <Loader2 size={15} />
@@ -433,7 +638,7 @@ function NetlistEditor({
             multiple
             accept=".bench,.v,.sv,.vh,.vhd,.vhdl,.edf,.net,.blif,.txt"
             onChange={handleUpload}
-            disabled={uploading}
+            disabled={uploading || historyBusy}
             style={{ display: 'none' }}
           />
         </label>
@@ -523,6 +728,7 @@ function NetlistEditor({
               >
                 <button
                   type="button"
+                  disabled={uploading || historyBusy}
                   onClick={() => void handleFileSelection(file)}
                   style={{
                     display: 'flex',
@@ -533,7 +739,7 @@ function NetlistEditor({
                     border: 'none',
                     background: 'transparent',
                     textAlign: 'left',
-                    cursor: 'pointer',
+                    cursor: uploading || historyBusy ? 'not-allowed' : 'pointer',
                     color: '#34465b',
                   }}
                 >
@@ -552,12 +758,13 @@ function NetlistEditor({
                 <button
                   type="button"
                   title="Delete file"
+                  disabled={uploading || historyBusy}
                   onClick={() => void handleDelete(file.id)}
                   style={{
                     border: 'none',
                     background: 'transparent',
                     color: '#8995a4',
-                    cursor: 'pointer',
+                    cursor: uploading || historyBusy ? 'not-allowed' : 'pointer',
                     padding: '4px',
                   }}
                 >
