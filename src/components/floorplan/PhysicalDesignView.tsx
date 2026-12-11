@@ -57,7 +57,15 @@ function PhysicalDesignView({ design }: PhysicalDesignViewProps) {
   )
 
   return (
-    <div className="physical-design-container">
+    <div
+      className="physical-design-container"
+      style={{
+        width: '100%',
+        minWidth: 0,
+        maxWidth: '100%',
+        overflow: 'hidden',
+      }}
+    >
       <div className="physical-design-heading">
         <div>
           <strong>{design.name}</strong>
@@ -69,12 +77,34 @@ function PhysicalDesignView({ design }: PhysicalDesignViewProps) {
         </span>
       </div>
 
-      <div className="physical-design-viewport">
+      <div
+        className="physical-design-viewport"
+        style={{
+          width: '100%',
+          maxWidth: '100%',
+          maxHeight: '440px',
+          minHeight: 0,
+          overflow: 'auto',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#f8fafc',
+          borderRadius: '6px',
+        }}
+      >
         <svg
           className="physical-design-svg"
           viewBox={`-45 -45 ${die.width + 90} ${die.height + 90}`}
+          preserveAspectRatio="xMidYMid meet"
           role="img"
           aria-label="Illustrative VLSI physical design layout"
+          style={{
+            display: 'block',
+            width: '100%',
+            height: 'auto',
+            maxHeight: '420px',
+            flexShrink: 0,
+          }}
         >
           <defs>
             <pattern
@@ -123,7 +153,7 @@ function PhysicalDesignView({ design }: PhysicalDesignViewProps) {
             strokeDasharray="9 5"
           />
 
-          {/* Placement rows and site divisions */}
+          {/* Placement rows */}
           {rows.map((row) => (
             <g key={row.id}>
               <rect
@@ -344,6 +374,7 @@ function PhysicalDesignView({ design }: PhysicalDesignViewProps) {
         <span><i className="legend-routing" /> Routing</span>
       </div>
 
+      {/* Layout information */}
       <div className="physical-design-footer">
         <span>Die: {die.width} × {die.height} µm</span>
         <span>Core: {core.width} × {core.height} µm</span>

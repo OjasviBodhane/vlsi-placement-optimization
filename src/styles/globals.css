@@ -1188,3 +1188,73 @@ button {
 .project-launcher-scroll::-webkit-scrollbar-track {
   background: #eef1f5;
 }
+/* =========================================
+   MULTI-OBJECTIVE OPTIMIZER SCROLL FIX
+========================================= */
+
+.canvas-workspace-optimizer {
+  display: block !important;
+  height: 0;
+  min-height: 0;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  padding: 0;
+  background: #eef1f5;
+}
+
+.canvas-workspace-optimizer .optimizer-page {
+  width: 100%;
+  min-height: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.canvas-workspace-optimizer::-webkit-scrollbar {
+  width: 7px;
+}
+
+.canvas-workspace-optimizer::-webkit-scrollbar-thumb {
+  background: #aab6c5;
+  border-radius: 6px;
+}
+
+.canvas-workspace-optimizer::-webkit-scrollbar-track {
+  background: #eef1f5;
+}
+/* =========================================
+   RESULTS & EXPLAINABILITY SCROLL FIX
+========================================= */
+
+.canvas-workspace-results {
+  display: block !important;
+  flex: 1 1 0% !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  width: 100%;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  padding: 0 !important;
+  background: #f3f5f8;
+}
+
+.canvas-workspace-results .results-page {
+  width: 100%;
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+}
+
+.canvas-workspace-results::-webkit-scrollbar {
+  width: 7px;
+}
+
+.canvas-workspace-results::-webkit-scrollbar-thumb {
+  background: #aab6c5;
+  border-radius: 6px;
+}
+
+.canvas-workspace-results::-webkit-scrollbar-track {
+  background: #eef1f5;
+}

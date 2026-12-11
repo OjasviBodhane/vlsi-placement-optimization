@@ -8,14 +8,12 @@ export interface Project {
   status: string
 }
 
-// Data saved for each individual project
 export interface ProjectWorkspaceData {
   projectId: string
   updatedAt: string
   designState: Record<string, unknown>
 }
 
-// Uploaded files saved for each project
 export interface ProjectFile {
   id: string
   projectId: string
@@ -32,6 +30,40 @@ const ACTIVE_PROJECT_KEY = 'chip-studio-active-project-id'
 
 const DATABASE_NAME = 'chip-replacement-studio'
 const DATABASE_VERSION = 1
+
+// --------------------------------------------------
+// FILE TYPE LABEL
+// --------------------------------------------------
+
+export function getProjectFileType(fileName: string, mimeType = ''): string {
+  const extension = fileName.split('.').pop()?.toLowerCase()
+
+  const fileTypes: Record<string, string> = {
+    v: 'VERILOG',
+    sv: 'SYSTEM VERILOG',
+    vh: 'VERILOG HEADER',
+    vhd: 'VHDL',
+    vhdl: 'VHDL',
+    edf: 'EDIF NETLIST',
+    net: 'NETLIST',
+    blif: 'BLIF NETLIST',
+    txt: 'TEXT FILE',
+    json: 'JSON',
+    pdf: 'PDF',
+    csv: 'CSV',
+    md: 'MARKDOWN',
+  }
+
+  if (extension && fileTypes[extension]) {
+    return fileTypes[extension]
+  }
+
+  if (mimeType && mimeType !== 'application/octet-stream') {
+    return mimeType
+  }
+
+  return 'DESIGN FILE'
+}
 
 // --------------------------------------------------
 // EXISTING PROJECT METADATA STORAGE
@@ -109,8 +141,8 @@ function openDatabase(): Promise<IDBDatabase> {
 
   databasePromise = new Promise((resolve, reject) => {
     if (!window.indexedDB) {
-      reject(new Error('IndexedDB is not supported by this browser.'))
       databasePromise = null
+      reject(new Error('IndexedDB is not supported by this browser.'))
       return
     }
 
@@ -242,7 +274,7 @@ export async function saveProjectFile(
     id: crypto.randomUUID(),
     projectId,
     name: file.name,
-    type: file.type || 'application/octet-stream',
+    type: getProjectFileType(file.name, file.type),
     size: file.size,
     lastModified: file.lastModified,
     uploadedAt: new Date().toISOString(),
@@ -284,7 +316,11 @@ export async function getProjectFiles(
 
   await transactionDone
 
-  return result
+  return result.sort(
+    (a, b) =>
+      new Date(b.uploadedAt).getTime() -
+      new Date(a.uploadedAt).getTime()
+  )
 }
 
 export async function getProjectFileContent(
